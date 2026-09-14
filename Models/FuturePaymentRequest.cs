@@ -4,7 +4,6 @@ public record FuturePaymentRequest(
     int CategoryId,
     decimal Amount,
     DateOnly PlannedDate,
-    string Status,
-    string? ImportanceLevel,
+    string ImportanceLevel,
     int PaymentMethodId
 );
