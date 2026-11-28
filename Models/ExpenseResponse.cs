@@ -1,4 +1,4 @@
-namespace PersonalFinanceTracker.Api.Models;
+namespace FinBudget.Api.Models;
 
 // API'den dışarı dönen harcama verisinin yapısını temsil eder.
 public record ExpenseResponse(

@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\PersonalFinanceTracker.Api.csproj" />
+    <ProjectReference Include="..\..\FinBudget.Api.csproj" />
   </ItemGroup>
 
 </Project>

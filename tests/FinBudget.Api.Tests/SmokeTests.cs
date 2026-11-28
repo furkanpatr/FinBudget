@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace PersonalFinanceTracker.Api.Tests;
+namespace FinBudget.Api.Tests;
 
 public class SmokeTests
 {

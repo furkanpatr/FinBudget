@@ -1,6 +1,6 @@
 using System.Security.Claims;
 
-namespace PersonalFinanceTracker.Api.Helpers;
+namespace FinBudget.Api.Helpers;
 
 public static class UserIdHelper
 {

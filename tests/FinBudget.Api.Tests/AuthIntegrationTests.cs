@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 
-namespace PersonalFinanceTracker.Api.Tests;
+namespace FinBudget.Api.Tests;
 
 public class AuthIntegrationTests
 {

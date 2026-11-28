@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
-namespace PersonalFinanceTracker.Api.Tests;
+namespace FinBudget.Api.Tests;
 
 public class CustomWebApplicationFactory
     : WebApplicationFactory<Program>
@@ -15,12 +15,17 @@ public class CustomWebApplicationFactory
             var configuration = config.Build();
 
             var connectionString =
-                configuration.GetConnectionString("DefaultConnection");
+                Environment.GetEnvironmentVariable("FINBUDGET_MIGRATIONS_CONNECTION");
+
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                connectionString = configuration.GetConnectionString("DefaultConnection");
+            }
 
             var connectionBuilder =
                 new NpgsqlConnectionStringBuilder(connectionString)
                 {
-                    Database = "personal_finance_tracker_automated_test"
+                    Database = "finbudget_automated_test"
                 };
 
             config.AddInMemoryCollection(new Dictionary<string, string?>
