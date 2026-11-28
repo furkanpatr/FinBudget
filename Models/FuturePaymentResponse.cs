@@ -1,4 +1,4 @@
-namespace PersonalFinanceTracker.Api.Models;
+namespace FinBudget.Api.Models;
 
 public record FuturePaymentResponse(
     int Id,

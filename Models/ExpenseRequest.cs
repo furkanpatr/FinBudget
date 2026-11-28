@@ -1,4 +1,4 @@
-namespace PersonalFinanceTracker.Api.Models;
+namespace FinBudget.Api.Models;
 
 // API'ye yeni harcama ekleme veya güncelleme sırasında gelen veriyi temsil eder.
 public record ExpenseRequest(

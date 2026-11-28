@@ -3,7 +3,7 @@ using Npgsql;
 using System.Reflection;
 
 var connectionString =
-    Environment.GetEnvironmentVariable("PFT_MIGRATIONS_CONNECTION");
+    Environment.GetEnvironmentVariable("FINBUDGET_MIGRATIONS_CONNECTION");
 
 if (string.IsNullOrWhiteSpace(connectionString))
 {
@@ -14,14 +14,14 @@ if (string.IsNullOrWhiteSpace(connectionString))
 var connectionOptions =
     new NpgsqlConnectionStringBuilder(connectionString);
 
-var databaseName = connectionOptions.Database;
+var databaseName = connectionOptions.Database ?? string.Empty;
 
 var isLocalHost =
 connectionOptions.Host is "localhost" or "127.0.0.1";
 
 var isDockerHost =
 connectionOptions.Host == "db" &&
-Environment.GetEnvironmentVariable("PFT_ALLOW_DOCKER_DB") == "YES";
+Environment.GetEnvironmentVariable("FINBUDGET_ALLOW_DOCKER_DB") == "YES";
 
 if (!isLocalHost && !isDockerHost)
 {
@@ -30,19 +30,19 @@ if (!isLocalHost && !isDockerHost)
 }
 
 var isTestDatabase =
-    databaseName == "personal_finance_tracker_automated_test";
+    databaseName == "finbudget_automated_test";
 
-var isOriginalDatabaseAuthorized =
-    databaseName == "expense_tracker" &&
-    Environment.GetEnvironmentVariable("PFT_ALLOW_ORIGINAL_DB") == "YES";
+var isMainDatabaseAuthorized =
+    databaseName == "finbudget" &&
+    Environment.GetEnvironmentVariable("FINBUDGET_ALLOW_MAIN_DB") == "YES";
 
-if (!isTestDatabase && !isOriginalDatabaseAuthorized)
+if (!isTestDatabase && !isMainDatabaseAuthorized)
 {
     Console.Error.WriteLine("İzin verilmeyen hedef veritabanı.");
     return 1;
 }
 
-if (databaseName == "personal_finance_tracker_automated_test")
+if (isTestDatabase)
 {
     var adminConnectionString =
         new NpgsqlConnectionStringBuilder(connectionString)

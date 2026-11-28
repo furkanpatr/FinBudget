@@ -1,4 +1,4 @@
-# Personal Finance Tracker
+# FinBudget
 
 A REST API for personal finance management, built with **ASP.NET Core (.NET 10)** and **PostgreSQL**.
 
@@ -66,28 +66,32 @@ The API provides standard CRUD operations and dedicated endpoints for payment pr
 
 ### 1. Configure the application
 
-Create a local PostgreSQL database named `expense_tracker`.
+Create a local PostgreSQL database named `finbudget`.
 
 Store the connection string and JWT secret using .NET User Secrets:
 
 ```powershell
-dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Database=expense_tracker;Username=postgres;Password=YOUR_PASSWORD" --project PersonalFinanceTracker.Api.csproj
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Database=finbudget;Username=postgres;Password=YOUR_PASSWORD" --project FinBudget.Api.csproj
 
-dotnet user-secrets set "Jwt:Key" "YOUR_LONG_RANDOM_JWT_SECRET" --project PersonalFinanceTracker.Api.csproj
+dotnet user-secrets set "Jwt:Key" "YOUR_LONG_RANDOM_JWT_SECRET" --project FinBudget.Api.csproj
 ```
 
 Replace the placeholder values with your own credentials and secret.
+
+If you configured this project before the rename, update the database name in
+the existing `ConnectionStrings:DefaultConnection` user secret to `finbudget`.
+Keep the same credentials and JWT secret. The User Secrets ID is unchanged.
 
 ### 2. Apply database migrations
 
 Database migrations are managed using **DbUp**.
 
 ```powershell
-$env:PFT_MIGRATIONS_CONNECTION = "Host=localhost;Database=expense_tracker;Username=postgres;Password=YOUR_PASSWORD"
+$env:FINBUDGET_MIGRATIONS_CONNECTION = "Host=localhost;Database=finbudget;Username=postgres;Password=YOUR_PASSWORD"
 
-$env:PFT_ALLOW_ORIGINAL_DB = "YES"
+$env:FINBUDGET_ALLOW_MAIN_DB = "YES"
 
-dotnet run --project tools/PersonalFinanceTracker.Migrations/PersonalFinanceTracker.Migrations.csproj
+dotnet run --project tools/FinBudget.Migrations/FinBudget.Migrations.csproj
 ```
 
 Migration files:
@@ -99,12 +103,14 @@ Migration files:
 Applied migrations are tracked automatically to prevent duplicate execution.
 
 
-The migration runner supports both local PostgreSQL and the Docker Compose PostgreSQL service. Docker access requires explicit authorization through PFT_ALLOW_DOCKER_DB, while migrations targeting expense_tracker require PFT_ALLOW_ORIGINAL_DB.
+The migration runner supports both local PostgreSQL and the Docker Compose PostgreSQL service.
+It requires `FINBUDGET_ALLOW_DOCKER_DB=YES` for the Compose database host
+and `FINBUDGET_ALLOW_MAIN_DB=YES` for migrations targeting `finbudget`.
 
 ### 3. Run the API
 
 ```powershell
-dotnet run --project PersonalFinanceTracker.Api.csproj
+dotnet run --project FinBudget.Api.csproj
 ```
 
 ## Docker Setup
@@ -121,12 +127,14 @@ The certificate must be created locally and is excluded from Git and Docker buil
 
 ### Create the Data Protection Certificate
 
+If you already have `.secrets/dataprotection.pfx`, reuse it and skip this step.
+
 Run the following commands in PowerShell to create a local, password-protected X.509 certificate:
 
 ```powershell
 New-Item -ItemType Directory -Path ".secrets" -Force | Out-Null
 
-$dpCert = New-SelfSignedCertificate -Type DocumentEncryptionCert -Subject "CN=PersonalFinanceTracker DataProtection" -CertStoreLocation "Cert:\CurrentUser\My" -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(2)
+$dpCert = New-SelfSignedCertificate -Type DocumentEncryptionCert -Subject "CN=FinBudget DataProtection" -CertStoreLocation "Cert:\CurrentUser\My" -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddYears(2)
 
 $pfxPassword = Read-Host "PFX certificate password" -AsSecureString
 
@@ -144,16 +152,21 @@ Never commit the PFX file, its password, or Data Protection key backups to Git.
 Set the following variables in the same PowerShell terminal:
 
 ```powershell
-$env:PFT_POSTGRES_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "PostgreSQL password" -AsSecureString)).Password
+$env:FINBUDGET_POSTGRES_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "PostgreSQL password" -AsSecureString)).Password
 
-$env:PFT_JWT_KEY = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
+$env:FINBUDGET_JWT_KEY = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
 
-$env:PFT_DP_CERT_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "PFX certificate password" -AsSecureString)).Password
+$env:FINBUDGET_DP_CERT_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "PFX certificate password" -AsSecureString)).Password
 ```
 
 The PFX password must match the certificate stored in `.secrets/dataprotection.pfx`.
+Reuse the previous JWT key if you need existing tokens to remain valid until they expire.
 
 ### Start the Application
+
+Compose uses `finbudget` as its project name and creates dedicated volumes for
+PostgreSQL and Data Protection keys. Stop any previous instance using port 8080
+before starting FinBudget. Its database and key volumes can be kept for backup.
 
 ```powershell
 docker compose up -d --build api
@@ -207,7 +220,7 @@ The project includes **65 integration tests** covering:
 - Financial reports and validation
 - User-scoped data access
 
-Tests use an isolated PostgreSQL database named `personal_finance_tracker_automated_test`.
+Tests use an isolated PostgreSQL database named `finbudget_automated_test`.
 
 Run the complete test suite:
 
@@ -216,6 +229,9 @@ Run the complete test suite:
 ```
 
 The script prepares the test database, applies migrations, and executes the integration tests.
+It uses the host and credentials from the API's User Secrets by default.
+Set `FINBUDGET_MIGRATIONS_CONNECTION` to a connection string targeting
+`finbudget_automated_test` to use a different local PostgreSQL instance.
 
 **Latest verified result: 65 passed, 0 failed.**
 
@@ -232,7 +248,7 @@ The script prepares the test database, applies migrations, and executes the inte
 ## Project Structure
 
 ```text
-PersonalFinanceTracker/
+FinBudget/
 ├── Endpoints/
 ├── Helpers/
 │   └── UserIdHelper.cs
@@ -243,12 +259,15 @@ PersonalFinanceTracker/
 │       ├── 002_seed_reference_data.sql
 │       └── 003_recurring_payment_schedule_day.sql
 ├── tests/
-│   └── PersonalFinanceTracker.Api.Tests/
+│   └── FinBudget.Api.Tests/
+│       └── FinBudget.Api.Tests.csproj
 ├── tools/
-│   ├── PersonalFinanceTracker.Migrations/
+│   ├── FinBudget.Migrations/
+│   │   ├── FinBudget.Migrations.csproj
+│   │   └── Program.cs
 │   └── run-integration-tests.ps1
 ├── Program.cs
-├── PersonalFinanceTracker.Api.csproj
+├── FinBudget.Api.csproj
 ├── Dockerfile
 ├── Dockerfile.migrations
 ├── compose.yaml

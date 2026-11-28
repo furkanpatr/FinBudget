@@ -1,9 +1,9 @@
 using Npgsql;
-using PersonalFinanceTracker.Api.Models;
+using FinBudget.Api.Models;
 using System.Security.Claims;
-using PersonalFinanceTracker.Api.Helpers;
+using FinBudget.Api.Helpers;
 
-namespace PersonalFinanceTracker.Api.Endpoints;
+namespace FinBudget.Api.Endpoints;
 
 // Expense ile ilgili endpoint'leri tek yerde toplar.
 public static class ExpenseEndpoints

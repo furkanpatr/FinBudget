@@ -1,43 +1,44 @@
-# Integration test veritabani yoksa otomatik olusturulacak.
 $ErrorActionPreference = "Stop"
 
-if ([string]::IsNullOrWhiteSpace($env:PFT_MIGRATIONS_CONNECTION)) {
-    $line = dotnet user-secrets list --project PersonalFinanceTracker.Api.csproj |
-    Where-Object { $_.StartsWith("ConnectionStrings:DefaultConnection = ") } |
-    Select-Object -First 1
+$previousConnection = $env:FINBUDGET_MIGRATIONS_CONNECTION
+$connection = [System.Data.Common.DbConnectionStringBuilder]::new()
+$testDatabase = "finbudget_automated_test"
 
-    if (-not $line) {
+if ([string]::IsNullOrWhiteSpace($previousConnection)) {
+    $line = dotnet user-secrets list --project FinBudget.Api.csproj |
+        Where-Object { $_.StartsWith("ConnectionStrings:DefaultConnection = ") } |
+        Select-Object -First 1
+
+    if ($LASTEXITCODE -ne 0 -or -not $line) {
         throw "User Secrets baglantisi bulunamadi!"
     }
 
-    $source = ($line -split " = ", 2)[1]
+    $connection.set_ConnectionString(($line -split " = ", 2)[1])
+    $connection.set_Item("Database", $testDatabase)
+}
+else {
+    $connection.set_ConnectionString($previousConnection)
 
-    if ($source -notmatch '(?i)(^|;)Database=expense_tracker(?=;|$)') {
-        throw "Kaynak veritabani beklenenden farkli!"
+    if (-not $connection.ContainsKey("Database") -or $connection.get_Item("Database") -cne $testDatabase) {
+        throw "Test veritabani baglantisi bulunamadi!"
+    }
+}
+
+try {
+    $env:FINBUDGET_MIGRATIONS_CONNECTION = $connection.get_ConnectionString()
+
+    dotnet run --project tools/FinBudget.Migrations/FinBudget.Migrations.csproj
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Migration basarisiz oldu!"
     }
 
-    $env:PFT_MIGRATIONS_CONNECTION = [regex]::Replace(
-        $source,
-        '(?i)(^|;)Database=expense_tracker(?=;|$)',
-        '${1}Database=personal_finance_tracker_automated_test'
-    )
+    dotnet test tests/FinBudget.Api.Tests/FinBudget.Api.Tests.csproj
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Integration testleri basarisiz oldu!"
+    }
 }
-
-
-$connection = $env:PFT_MIGRATIONS_CONNECTION
-
-if ($connection -notmatch '(?i)(^|;)Database=personal_finance_tracker_automated_test(;|$)') {
-    throw "Test veritabani baglantisi bulunamadi!"
-}
-
-dotnet run --project tools/PersonalFinanceTracker.Migrations/PersonalFinanceTracker.Migrations.csproj
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Migration basarisiz oldu!"
-}
-
-dotnet test tests/PersonalFinanceTracker.Api.Tests/PersonalFinanceTracker.Api.Tests.csproj
-
-if ($LASTEXITCODE -ne 0) {
-    throw "Integration testleri basarisiz oldu!"
+finally {
+    $env:FINBUDGET_MIGRATIONS_CONNECTION = $previousConnection
 }

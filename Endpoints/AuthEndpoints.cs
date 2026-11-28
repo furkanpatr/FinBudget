@@ -1,12 +1,12 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
-using PersonalFinanceTracker.Api.Models;
+using FinBudget.Api.Models;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 
-namespace PersonalFinanceTracker.Api.Endpoints;
+namespace FinBudget.Api.Endpoints;
 
 public static class AuthEndpoints
 {

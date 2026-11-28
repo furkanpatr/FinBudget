@@ -1,9 +1,9 @@
 using Npgsql;
 using System.Security.Claims;
-using PersonalFinanceTracker.Api.Models;
-using PersonalFinanceTracker.Api.Helpers;
+using FinBudget.Api.Models;
+using FinBudget.Api.Helpers;
 
-namespace PersonalFinanceTracker.Api.Endpoints;
+namespace FinBudget.Api.Endpoints;
 
 public static class ReportEndpoints
 {
