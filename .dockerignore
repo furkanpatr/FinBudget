@@ -16,3 +16,12 @@ tests/
 *.user
 *.suo
 .secrets/
+
+# Certificates and private keys
+**/*.pfx
+**/*.pem
+**/*.key
+**/*.p12
+
+# Local API test files
+**/requests.http
