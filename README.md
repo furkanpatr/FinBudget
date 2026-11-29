@@ -209,7 +209,7 @@ Do not use `docker compose down -v` unless you intentionally want to remove the 
 
 ## Automated Testing
 
-The project includes **65 integration tests** covering:
+The project includes **69 integration tests** covering:
 
 - Authentication and authorization
 - Expense, income, and budget operations
@@ -233,7 +233,7 @@ It uses the host and credentials from the API's User Secrets by default.
 Set `FINBUDGET_MIGRATIONS_CONNECTION` to a connection string targeting
 `finbudget_automated_test` to use a different local PostgreSQL instance.
 
-**Latest verified result: 65 passed, 0 failed.**
+**Latest verified result: 69 passed, 0 failed.**
 
 ## Security
 
@@ -244,6 +244,13 @@ Set `FINBUDGET_MIGRATIONS_CONNECTION` to a connection string targeting
 - Transaction-based payment operations
 - PostgreSQL row-level locking for critical payment actions
 - Secrets and connection strings stored outside source control
+- JWT issuer and audience validation
+- Startup validation of JWT configuration
+- Minimum 256-bit JWT signing key length
+- Global exception handling with Problem Details
+- Structured JSON logging with UTC timestamps
+- Request logging with route templates, HTTP status codes, execution time, and trace IDs
+- Sensitive data protection in endpoint error logs
 
 ## Project Structure
 
@@ -277,7 +284,6 @@ FinBudget/
 
 ## Roadmap
 
-- Production security and logging
 - CI/CD with GitHub Actions
 - AWS deployment
 - Monitoring and health checks

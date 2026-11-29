@@ -11,7 +11,8 @@ public static class RecurringPaymentEndpoints
     {
         app.MapGet("/api/recurring-payments", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -69,8 +70,15 @@ public static class RecurringPaymentEndpoints
 
                 return Results.Ok(recurringPayments);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(RecurringPaymentEndpoints));
+
+                logger.LogError(
+                    "Recurring payment listing failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Recurring payments alınırken bir hata oluştu.");
             }
@@ -80,7 +88,8 @@ public static class RecurringPaymentEndpoints
         app.MapPost("/api/recurring-payments", async (
             RecurringPaymentRequest recurringPayment,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -175,8 +184,15 @@ public static class RecurringPaymentEndpoints
                     message = "Gönderilen CategoryId veya PaymentMethodId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(RecurringPaymentEndpoints));
+
+                logger.LogError(
+                    "Recurring payment creation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Tekrarlayan ödeme oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -188,7 +204,8 @@ public static class RecurringPaymentEndpoints
             int id,
             RecurringPaymentRequest recurringPayment,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -304,8 +321,15 @@ public static class RecurringPaymentEndpoints
                     message = "Gönderilen CategoryId veya PaymentMethodId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(RecurringPaymentEndpoints));
+
+                logger.LogError(
+                    "Recurring payment update failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Tekrarlayan ödeme güncellenirken beklenmeyen bir hata oluştu."
                 );
@@ -316,7 +340,8 @@ public static class RecurringPaymentEndpoints
         app.MapDelete("/api/recurring-payments/{id:int}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -368,8 +393,15 @@ public static class RecurringPaymentEndpoints
                     message = "Tekrarlayan ödeme başarıyla silindi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(RecurringPaymentEndpoints));
+
+                logger.LogError(
+                    "Recurring payment deletion failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Tekrarlayan ödeme silinirken beklenmeyen bir hata oluştu."
                 );
@@ -381,7 +413,8 @@ public static class RecurringPaymentEndpoints
             int id,
             RecurringPaymentStatusRequest request,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -435,8 +468,15 @@ public static class RecurringPaymentEndpoints
                     message = "Tekrarlayan ödeme durumu başarıyla güncellendi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(RecurringPaymentEndpoints));
+
+                logger.LogError(
+                    "Recurring payment status update failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Tekrarlayan ödeme durumu güncellenirken beklenmeyen bir hata oluştu."
                 );
@@ -446,7 +486,8 @@ public static class RecurringPaymentEndpoints
 
         app.MapPost("/api/recurring-payments/process-due", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -601,8 +642,15 @@ public static class RecurringPaymentEndpoints
                     message = "Vadesi gelen tekrarlayan ödemeler başarıyla işlendi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(RecurringPaymentEndpoints));
+
+                logger.LogError(
+                    "Due recurring payment processing failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Vadesi gelen tekrarlayan ödemeler işlenirken bir hata oluştu."
                 );

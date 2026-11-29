@@ -12,7 +12,8 @@ public static class IncomeEndpoints
         // Veritabanındaki kullanıcının tüm gelirlerini getiren endpoint
         app.MapGet("/api/incomes", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -67,8 +68,15 @@ public static class IncomeEndpoints
 
                 return Results.Ok(incomes);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("IncomeEndpoints");
+
+                logger.LogError(
+                    "Income listing failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelirler getirilirken beklenmeyen bir hata oluştu."
                 );
@@ -80,7 +88,8 @@ public static class IncomeEndpoints
         app.MapPost("/api/incomes", async (
             IncomeRequest income,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -147,8 +156,15 @@ public static class IncomeEndpoints
                     message = "Gönderilen IncomeCategoryId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("IncomeEndpoints");
+
+                logger.LogError(
+                    "Income creation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelir eklenirken beklenmeyen bir hata oluştu."
                 );
@@ -161,7 +177,8 @@ public static class IncomeEndpoints
             int id,
             IncomeRequest income,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -243,8 +260,15 @@ public static class IncomeEndpoints
                     message = "Gönderilen IncomeCategoryId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("IncomeEndpoints");
+
+                logger.LogError(
+                    "Income update failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelir güncellenirken beklenmeyen bir hata oluştu."
                 );
@@ -255,7 +279,8 @@ public static class IncomeEndpoints
         app.MapDelete("/api/incomes/{id}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -308,8 +333,15 @@ public static class IncomeEndpoints
                     message = "Gelir başarıyla silindi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("IncomeEndpoints");
+
+                logger.LogError(
+                    "Income deletion failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelir silinirken beklenmeyen bir hata oluştu."
                 );

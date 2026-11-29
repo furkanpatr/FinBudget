@@ -4,12 +4,21 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography.X509Certificates;
+using FinBudget.Api.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole(options =>
+{
+    options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+    options.UseUtcTimestamp = true;
+    options.IncludeScopes = false;
+});
 
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
 
 var certificatePath = "/run/secrets/dataprotection.pfx";
 var passwordPath = "/run/secrets/dp_cert_password";
@@ -49,6 +58,25 @@ if (File.Exists(certificatePath))
 // JWT secret key'i uygulama ayarlarından alır.
 var jwtKey = builder.Configuration["Jwt:Key"];
 
+if (string.IsNullOrWhiteSpace(jwtKey) ||
+    Encoding.UTF8.GetByteCount(jwtKey) < 32)
+{
+    throw new InvalidOperationException(
+        "JWT secret key en az 32 byte olmalıdır."
+    );
+}
+
+var jwtIssuer = builder.Configuration["Jwt:Issuer"];
+var jwtAudience = builder.Configuration["Jwt:Audience"];
+
+if (string.IsNullOrWhiteSpace(jwtIssuer) ||
+    string.IsNullOrWhiteSpace(jwtAudience))
+{
+    throw new InvalidOperationException(
+        "JWT Issuer ve Audience değerleri boş olamaz."
+    );
+}
+
 // JWT Bearer authentication ayarlarını uygulamaya ekler.
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -56,11 +84,13 @@ builder.Services
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            // Local geliştirme aşamasında issuer kontrolü kapalı.
-            ValidateIssuer = false,
+            // Token'ı üreten uygulamayı doğrular.
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
 
-            // Local geliştirme aşamasında audience kontrolü kapalı.
-            ValidateAudience = false,
+            // Token'ın hedeflediği istemciyi doğrular.
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
 
             // Token'ın süresinin dolup dolmadığını kontrol eder.
             ValidateLifetime = true,
@@ -79,6 +109,11 @@ builder.Services
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
+
+app.UseRouting();
+app.UseMiddleware<RequestLoggingMiddleware>();
 
 // Gelen isteklerde kullanıcının kimliğini JWT üzerinden doğrular.
 app.UseAuthentication();

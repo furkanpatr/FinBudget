@@ -14,7 +14,8 @@ public static class AuthEndpoints
     {
         app.MapPost("/api/auth/register", async (
             RegisterRequest request,
-            IConfiguration configuration) =>
+            IConfiguration configuration,
+            ILoggerFactory loggerFactory) =>
         {
             if (string.IsNullOrWhiteSpace(request.Name) ||
                 string.IsNullOrWhiteSpace(request.Surname) ||
@@ -146,8 +147,15 @@ public static class AuthEndpoints
                     message = "Bu email adresi zaten kayıtlı"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("AuthEndpoints");
+
+                logger.LogError(
+                    "User registration failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Kullanıcı oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -156,7 +164,8 @@ public static class AuthEndpoints
 
         app.MapPost("/api/auth/login", async (
             LoginRequest request,
-            IConfiguration configuration) =>
+            IConfiguration configuration,
+            ILoggerFactory loggerFactory) =>
         {
             if (string.IsNullOrWhiteSpace(request.Email) ||
                 string.IsNullOrWhiteSpace(request.Password))
@@ -254,6 +263,8 @@ public static class AuthEndpoints
 
                 var token =
                     new JwtSecurityToken(
+                        issuer: configuration["Jwt:Issuer"],
+                        audience: configuration["Jwt:Audience"],
                         claims: claims,
                         expires: DateTime.UtcNow.AddHours(1),
                         signingCredentials: credentials
@@ -271,8 +282,15 @@ public static class AuthEndpoints
                     message = "Giriş başarılı"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("AuthEndpoints");
+
+                logger.LogError(
+                    "User login failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Giriş işlemi sırasında beklenmeyen bir hata oluştu."
                 );
