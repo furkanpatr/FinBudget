@@ -489,3 +489,11 @@ requests.http
 
 # Local certificates and private secrets
 .secrets/
+
+# Additional secret and private key files
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets.json
