@@ -11,7 +11,8 @@ public static class FuturePaymentEndpoints
     {
         app.MapGet("/api/future-payments", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -73,8 +74,15 @@ public static class FuturePaymentEndpoints
 
                 return Results.Ok(futurePayments);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Future payment listing failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelecek ödemeler getirilirken beklenmeyen bir hata oluştu."
                 );
@@ -85,7 +93,8 @@ public static class FuturePaymentEndpoints
         app.MapGet("/api/future-payments/{id}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -155,8 +164,15 @@ public static class FuturePaymentEndpoints
 
                 return Results.Ok(futurePayment);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Future payment retrieval failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelecek ödeme getirilirken beklenmeyen bir hata oluştu."
                 );
@@ -167,7 +183,8 @@ public static class FuturePaymentEndpoints
         app.MapPost("/api/future-payments", async (
             FuturePaymentRequest request,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -240,8 +257,15 @@ public static class FuturePaymentEndpoints
                     message = "Gönderilen CategoryId veya PaymentMethodId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Future payment creation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelecek ödeme eklenirken beklenmeyen bir hata oluştu."
                 );
@@ -253,7 +277,8 @@ public static class FuturePaymentEndpoints
             int id,
             FuturePaymentUpdateRequest request,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -340,8 +365,15 @@ public static class FuturePaymentEndpoints
                     message = "Gönderilen CategoryId veya PaymentMethodId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Future payment update failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelecek ödeme güncellenirken beklenmeyen bir hata oluştu."
                 );
@@ -352,7 +384,8 @@ public static class FuturePaymentEndpoints
         app.MapDelete("/api/future-payments/{id}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -405,8 +438,15 @@ public static class FuturePaymentEndpoints
                     message = "Gelecek ödeme başarıyla silindi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Future payment deletion failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelecek ödeme silinirken beklenmeyen bir hata oluştu."
                 );
@@ -418,7 +458,8 @@ public static class FuturePaymentEndpoints
             int id,
             FuturePaymentPostponeRequest request,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -543,8 +584,15 @@ public static class FuturePaymentEndpoints
                     message = "Ödeme tarihi başarıyla ertelendi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Future payment postponement failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Ödeme ertelenirken beklenmeyen bir hata oluştu."
                 );
@@ -555,7 +603,8 @@ public static class FuturePaymentEndpoints
         app.MapPatch("/api/future-payments/{id:int}/pay", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -668,8 +717,15 @@ public static class FuturePaymentEndpoints
                     message = "Ödeme başarıyla paid olarak işaretlendi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(FuturePaymentEndpoints));
+
+                logger.LogError(
+                    "Marking future payment as paid failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Ödeme işaretlenirken beklenmeyen bir hata oluştu."
                 );

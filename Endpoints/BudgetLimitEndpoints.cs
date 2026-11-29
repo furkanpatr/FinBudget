@@ -12,7 +12,8 @@ public static class BudgetLimitEndpoints
 
         app.MapGet("/api/budget-limits", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -65,8 +66,15 @@ public static class BudgetLimitEndpoints
 
                 return Results.Ok(budgetLimits);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(BudgetLimitEndpoints));
+
+                logger.LogError(
+                    "Budget limit listing failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Bütçe limitleri getirilirken beklenmeyen bir hata oluştu."
                 );
@@ -77,7 +85,8 @@ public static class BudgetLimitEndpoints
         app.MapPost("/api/budget-limits", async (
             BudgetLimitRequest budget,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -153,8 +162,15 @@ public static class BudgetLimitEndpoints
                     message = "Bu kategori için bu dönemde zaten bir bütçe limiti var"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(BudgetLimitEndpoints));
+
+                logger.LogError(
+                    "Budget limit creation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Bütçe limiti oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -166,7 +182,8 @@ public static class BudgetLimitEndpoints
             int id,
             BudgetLimitRequest budget,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -256,8 +273,15 @@ public static class BudgetLimitEndpoints
                     message = "Bu kategori için bu dönemde zaten bir bütçe limiti var"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(BudgetLimitEndpoints));
+
+                logger.LogError(
+                    "Budget limit update failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Bütçe limiti güncellenirken beklenmeyen bir hata oluştu."
                 );
@@ -268,7 +292,8 @@ public static class BudgetLimitEndpoints
         app.MapDelete("/api/budget-limits/{id}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -321,8 +346,15 @@ public static class BudgetLimitEndpoints
                     message = "Bütçe limiti başarıyla silindi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(BudgetLimitEndpoints));
+
+                logger.LogError(
+                    "Budget limit deletion failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Bütçe limiti silinirken beklenmeyen bir hata oluştu."
                 );

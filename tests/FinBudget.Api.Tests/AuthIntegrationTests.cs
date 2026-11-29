@@ -1,5 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.IdentityModel.Tokens.Jwt;
+using System.Net.Http.Headers;
+using System.Text;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
 
 namespace FinBudget.Api.Tests;
 
@@ -169,4 +175,43 @@ public class AuthIntegrationTests
         );
     }
 
+    [Theory]
+    [InlineData("Invalid.Issuer", "FinBudget.Client")]
+    [InlineData("FinBudget.Api", "Invalid.Audience")]
+    public async Task Jwt_WithInvalidIssuerOrAudience_ReturnsUnauthorized(
+        string issuer,
+        string audience)
+    {
+        await using var factory =
+            new CustomWebApplicationFactory();
+
+        var client = factory.CreateClient();
+
+        var configuration =
+            factory.Services.GetRequiredService<IConfiguration>();
+
+        var key = new SymmetricSecurityKey(
+            Encoding.UTF8.GetBytes(configuration["Jwt:Key"]!)
+        );
+
+        var token = new JwtSecurityToken(
+            issuer: issuer,
+            audience: audience,
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: new SigningCredentials(
+                key,
+                SecurityAlgorithms.HmacSha256
+            )
+        );
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue(
+                "Bearer",
+                new JwtSecurityTokenHandler().WriteToken(token)
+            );
+
+        var response = await client.GetAsync("/api/expenses");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }

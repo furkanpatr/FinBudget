@@ -13,7 +13,8 @@ public static class ExpenseEndpoints
         // Veritabanındaki tüm harcamaları getiren endpoint
         app.MapGet("/api/expenses", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -73,8 +74,15 @@ public static class ExpenseEndpoints
 
                 return Results.Ok(expenses);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("ExpenseEndpoints");
+
+                logger.LogError(
+                    "Expense listing failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Harcamalar getirilirken beklenmeyen bir hata oluştu."
                 );
@@ -86,7 +94,8 @@ public static class ExpenseEndpoints
         app.MapGet("/api/expenses/{id}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -156,8 +165,15 @@ public static class ExpenseEndpoints
 
                 return Results.Ok(expense);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("ExpenseEndpoints");
+
+                logger.LogError(
+                    "Expense retrieval failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Harcama getirilirken beklenmeyen bir hata oluştu."
                 );
@@ -169,7 +185,8 @@ public static class ExpenseEndpoints
         app.MapPost("/api/expenses", async (
             ExpenseRequest expense,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
 
             if (!UserIdHelper.TryGetUserId(user, out var userId))
@@ -246,8 +263,15 @@ public static class ExpenseEndpoints
                 });
             }
             // Diğer beklenmeyen hatalar için genel bir hata mesajı döndürülür
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("ExpenseEndpoints");
+
+                logger.LogError(
+                    "Expense creation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Harcama eklenirken beklenmeyen bir hata oluştu."
                 );
@@ -260,7 +284,8 @@ public static class ExpenseEndpoints
             int id,
             ExpenseRequest expense,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -351,8 +376,15 @@ public static class ExpenseEndpoints
                     message = "Gönderilen CategoryId veya PaymentMethodId geçerli değil"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("ExpenseEndpoints");
+
+                logger.LogError(
+                    "Expense update failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Harcama güncellenirken beklenmeyen bir hata oluştu."
                 );
@@ -364,7 +396,8 @@ public static class ExpenseEndpoints
         app.MapDelete("/api/expenses/{id}", async (
             int id,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (id <= 0)
             {
@@ -417,8 +450,15 @@ public static class ExpenseEndpoints
                     message = "Harcama başarıyla silindi"
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger("ExpenseEndpoints");
+
+                logger.LogError(
+                    "Expense deletion failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Harcama silinirken beklenmeyen bir hata oluştu."
                 );

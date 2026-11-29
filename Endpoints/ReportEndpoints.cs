@@ -11,7 +11,8 @@ public static class ReportEndpoints
     {
         app.MapGet("/api/reports/summary", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -101,8 +102,15 @@ public static class ReportEndpoints
                 });
 
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Summary report generation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Rapor oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -112,7 +120,8 @@ public static class ReportEndpoints
 
         app.MapGet("/api/reports/categories", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -166,8 +175,15 @@ public static class ReportEndpoints
 
                 return Results.Ok(categories);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Category report generation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Kategori raporu oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -177,7 +193,8 @@ public static class ReportEndpoints
 
         app.MapGet("/api/reports/monthly", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -249,8 +266,15 @@ public static class ReportEndpoints
                     percentageChange
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Monthly report generation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Aylık rapor oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -260,7 +284,8 @@ public static class ReportEndpoints
 
         app.MapGet("/api/reports/future-payments/status", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -310,8 +335,15 @@ public static class ReportEndpoints
 
                 return Results.Ok(statuses);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Future payment status report generation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Gelecek ödemeler durum raporu oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -321,7 +353,8 @@ public static class ReportEndpoints
 
         app.MapGet("/api/reports/weekly", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -393,8 +426,15 @@ public static class ReportEndpoints
                     percentageChange
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Weekly report generation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Haftalık rapor oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -406,7 +446,8 @@ public static class ReportEndpoints
             DateOnly startDate,
             DateOnly endDate,
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -472,8 +513,15 @@ public static class ReportEndpoints
                     lowestExpense
                 });
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Date range report generation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Tarih aralığı raporu oluşturulurken beklenmeyen bir hata oluştu."
                 );
@@ -483,7 +531,8 @@ public static class ReportEndpoints
 
         app.MapGet("/api/reports/financial-discipline-score", async (
             IConfiguration configuration,
-            ClaimsPrincipal user) =>
+            ClaimsPrincipal user,
+            ILoggerFactory loggerFactory) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var userId))
             {
@@ -631,8 +680,15 @@ public static class ReportEndpoints
 
                 return Results.Ok(response);
             }
-            catch
+            catch (Exception ex)
             {
+                var logger = loggerFactory.CreateLogger(nameof(ReportEndpoints));
+
+                logger.LogError(
+                    "Financial discipline score calculation failed. ExceptionType: {ExceptionType}",
+                    ex.GetType().Name
+                );
+
                 return Results.Problem(
                     "Financial discipline score oluşturulurken beklenmeyen bir hata oluştu."
                 );

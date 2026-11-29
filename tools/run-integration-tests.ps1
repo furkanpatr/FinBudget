@@ -5,11 +5,18 @@ $connection = [System.Data.Common.DbConnectionStringBuilder]::new()
 $testDatabase = "finbudget_automated_test"
 
 if ([string]::IsNullOrWhiteSpace($previousConnection)) {
-    $line = dotnet user-secrets list --project FinBudget.Api.csproj |
-        Where-Object { $_.StartsWith("ConnectionStrings:DefaultConnection = ") } |
-        Select-Object -First 1
+    $lines = @(dotnet user-secrets list --project FinBudget.Api.csproj)
+    $exitCode = $LASTEXITCODE
 
-    if ($LASTEXITCODE -ne 0 -or -not $line) {
+    if ($exitCode -ne 0) {
+        throw "User Secrets okunamadi! ExitCode: $exitCode"
+    }
+
+    $line = $lines |
+    Where-Object { $_.StartsWith("ConnectionStrings:DefaultConnection = ") } |
+    Select-Object -First 1
+
+    if (-not $line) {
         throw "User Secrets baglantisi bulunamadi!"
     }
 
