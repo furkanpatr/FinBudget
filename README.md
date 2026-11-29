@@ -235,6 +235,27 @@ Set `FINBUDGET_MIGRATIONS_CONNECTION` to a connection string targeting
 
 **Latest verified result: 69 passed, 0 failed.**
 
+## Continuous Integration (CI)
+
+FinBudget uses GitHub Actions to automatically
+validate changes pushed to the main branch and
+pull requests targeting main.
+
+The CI pipeline includes:
+
+- Gitleaks secret scanning
+- .NET 10 dependency restoration and Release build
+- PostgreSQL 18 isolated test environment
+- Automated DbUp database migrations
+- xUnit integration tests
+- Docker API image build
+- Docker migration image build
+
+The pipeline uses temporary test credentials
+and generates a random JWT signing key.
+
+**First CI execution: Successful.**
+
 ## Security
 
 - Hashed user passwords
@@ -284,7 +305,6 @@ FinBudget/
 
 ## Roadmap
 
-- CI/CD with GitHub Actions
 - AWS deployment
 - Monitoring and health checks
 - Frontend application
