@@ -7,6 +7,48 @@ namespace FinBudget.Api.Endpoints;
 
 public static class FuturePaymentEndpoints
 {
+    private const string EditablePayment = """
+        WHERE id = @id
+          AND user_id = @userId
+          AND status = 'pending'
+          AND NOT EXISTS (
+              SELECT 1 FROM future_payment_history
+              WHERE future_payment_id = @id
+          );
+        """;
+
+    private static async Task<IResult> MutatePendingPaymentAsync(
+        NpgsqlConnection connection, NpgsqlCommand mutation, int id, int userId, string successMessage)
+    {
+        // Serialize with pay/postpone. The write must be a separate statement
+        // so it sees history committed while this SELECT waited for the row.
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted);
+        await using var guard = new NpgsqlCommand("""
+            SELECT id FROM future_payments
+            WHERE id = @id AND user_id = @userId
+            FOR UPDATE;
+            """, connection, transaction);
+        guard.Parameters.AddWithValue("id", id);
+        guard.Parameters.AddWithValue("userId", userId);
+        if (await guard.ExecuteScalarAsync() is null)
+            return Results.NotFound(new { message = "Gelecek ödeme bulunamadı" });
+
+        mutation.Transaction = transaction;
+        mutation.Parameters.AddWithValue("id", id);
+        mutation.Parameters.AddWithValue("userId", userId);
+        if (await mutation.ExecuteNonQueryAsync() == 0)
+        {
+            return Results.Conflict(new
+            {
+                message = "Ödenmiş veya işlem geçmişi bulunan bir ödeme değiştirilemez ya da silinemez."
+            });
+        }
+
+        await transaction.CommitAsync();
+        return Results.Ok(new { message = successMessage });
+    }
+
     public static void MapFuturePaymentEndpoints(this WebApplication app)
     {
         app.MapGet("/api/future-payments", async (
@@ -192,13 +234,13 @@ public static class FuturePaymentEndpoints
                 return Results.Unauthorized();
             }
 
-            if (request.Amount <= 0 ||
+            if (!Money.IsValid(request.Amount) ||
                 request.CategoryId <= 0 ||
                 request.PaymentMethodId <= 0)
             {
                 return Results.BadRequest(new
                 {
-                    message = "Tutar, CategoryId ve PaymentMethodId 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 
@@ -293,13 +335,13 @@ public static class FuturePaymentEndpoints
                 return Results.Unauthorized();
             }
 
-            if (request.Amount <= 0 ||
+            if (!Money.IsValid(request.Amount) ||
                 request.CategoryId <= 0 ||
                 request.PaymentMethodId <= 0)
             {
                 return Results.BadRequest(new
                 {
-                    message = "Tutar, CategoryId ve PaymentMethodId 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 
@@ -321,42 +363,26 @@ public static class FuturePaymentEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = $"""
                     UPDATE future_payments
                     SET
                         category_id = @categoryId,
                         amount = @amount,
                         importance_level = @importanceLevel,
                         payment_method_id = @paymentMethodId
-                    WHERE id = @id
-                      AND user_id = @userId;
+                    {EditablePayment}
                     """;
 
                 await using var command =
                     new NpgsqlCommand(sql, connection);
 
-                command.Parameters.AddWithValue("id", id);
-                command.Parameters.AddWithValue("userId", userId);
                 command.Parameters.AddWithValue("categoryId", request.CategoryId);
                 command.Parameters.AddWithValue("amount", request.Amount);
                 command.Parameters.AddWithValue("importanceLevel", request.ImportanceLevel);
                 command.Parameters.AddWithValue("paymentMethodId", request.PaymentMethodId);
 
-                var affectedRows =
-                    await command.ExecuteNonQueryAsync();
-
-                if (affectedRows == 0)
-                {
-                    return Results.NotFound(new
-                    {
-                        message = "Gelecek ödeme bulunamadı"
-                    });
-                }
-
-                return Results.Ok(new
-                {
-                    message = "Gelecek ödeme başarıyla güncellendi"
-                });
+                return await MutatePendingPaymentAsync(connection, command, id, userId,
+                    "Gelecek ödeme başarıyla güncellendi");
             }
             catch (PostgresException ex) when (ex.SqlState == "23503")
             {
@@ -410,33 +436,10 @@ public static class FuturePaymentEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
-                    DELETE FROM future_payments
-                    WHERE id = @id
-                      AND user_id = @userId;
-                    """;
-
-                await using var command =
-                    new NpgsqlCommand(sql, connection);
-
-                command.Parameters.AddWithValue("id", id);
-                command.Parameters.AddWithValue("userId", userId);
-
-                var affectedRows =
-                    await command.ExecuteNonQueryAsync();
-
-                if (affectedRows == 0)
-                {
-                    return Results.NotFound(new
-                    {
-                        message = "Gelecek ödeme bulunamadı"
-                    });
-                }
-
-                return Results.Ok(new
-                {
-                    message = "Gelecek ödeme başarıyla silindi"
-                });
+                await using var command = new NpgsqlCommand(
+                    $"DELETE FROM future_payments {EditablePayment}", connection);
+                return await MutatePendingPaymentAsync(connection, command, id, userId,
+                    "Gelecek ödeme başarıyla silindi");
             }
             catch (Exception ex)
             {

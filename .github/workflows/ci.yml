@@ -13,6 +13,9 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        installation: [fresh, existing]
     services:
       postgres:
         image: postgres:18
@@ -50,27 +53,82 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Check integration runner isolation
+        shell: pwsh
+        run: ./tools/test-integration-runner.ps1
+
       - name: Restore dependencies
         run: dotnet restore FinBudget.Api.csproj
 
       - name: Build API
         run: dotnet build FinBudget.Api.csproj --configuration Release --no-restore
 
-      - name: Apply database migrations
+      - name: Prepare previous single-owner installation
+        if: matrix.installation == 'existing'
         env:
           FINBUDGET_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=finbudget_automated_test;Username=finbudget_test;Password=ci_test_password"
+        run: |
+          dotnet run --project tools/FinBudget.Migrations/FinBudget.Migrations.csproj --configuration Release
+          docker exec -i ${{ job.services.postgres.id }} psql -X -v ON_ERROR_STOP=1 -U finbudget_test -d finbudget_automated_test <<'SQL'
+          INSERT INTO public.users (name,surname,email,password_hash)
+              VALUES ('Fixture','Owner','prior@example.invalid','synthetic');
+          INSERT INTO public.incomes (user_id,income_category_id,amount,date)
+              VALUES (1,1,125.67,'2026-01-01');
+          SQL
+
+      - name: Provision service logins on dedicated PostgreSQL 18
+        env:
+          PGPASSWORD: ci_test_password
+          FINBUDGET_RUNTIME_PASSWORD: ci_runtime_ephemeral_only_01
+          FINBUDGET_MIGRATOR_PASSWORD: ci_migrator_ephemeral_only_02
+        run: |
+          docker exec -i -e PGPASSWORD -e FINBUDGET_RUNTIME_PASSWORD -e FINBUDGET_MIGRATOR_PASSWORD \
+            ${{ job.services.postgres.id }} psql -X -U finbudget_test -d finbudget_automated_test \
+            -v upgrade_existing=${{ matrix.installation == 'existing' }} < Database/Roles/bootstrap.sql
+
+      - name: Apply database migrations as schema owner
+        env:
+          FINBUDGET_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=finbudget_automated_test;Username=finbudget_migrator"
+          PGPASSWORD: ci_migrator_ephemeral_only_02
         run: dotnet run --project tools/FinBudget.Migrations/FinBudget.Migrations.csproj --configuration Release
+
+      - name: Apply and verify runtime permissions
+        run: |
+          container=${{ job.services.postgres.id }}
+          docker exec -i "$container" psql -X -U finbudget_migrator -d finbudget_automated_test < Database/Roles/grants.sql
+          docker exec -i "$container" psql -X -U finbudget_runtime -d finbudget_automated_test < Database/Roles/verify.sql
+          docker exec -i "$container" psql -X -U finbudget_runtime -d finbudget_automated_test < tools/test-runtime-permissions.sql
+          if [[ '${{ matrix.installation }}' == existing ]]; then
+            test "$(docker exec "$container" psql -X -U finbudget_runtime -d finbudget_automated_test -Atc \
+              'SELECT amount FROM public.incomes WHERE user_id=1')" = 125.67
+          fi
+
+      - name: Validate migration upgrades
+        if: matrix.installation == 'fresh'
+        env:
+          FINBUDGET_TEST_CONNECTION: "Host=localhost;Port=5432;Database=finbudget_automated_test;Username=finbudget_test;Password=ci_test_password"
+          FINBUDGET_MIGRATION_FIXTURES: "YES"
+        run: dotnet run --project tools/FinBudget.Migrations.Tests/FinBudget.Migrations.Tests.csproj --configuration Release
 
       - name: Run integration tests
         env:
           ASPNETCORE_ENVIRONMENT: Development
-          FINBUDGET_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=finbudget_automated_test;Username=finbudget_test;Password=ci_test_password"
+          FINBUDGET_TEST_CONNECTION: "Host=localhost;Port=5432;Database=finbudget_automated_test;Username=finbudget_runtime;Password=ci_runtime_ephemeral_only_01"
         run: |
           export Jwt__Key="$(openssl rand -hex 32)"
           dotnet test tests/FinBudget.Api.Tests/FinBudget.Api.Tests.csproj --configuration Release
 
       - name: Build Docker API image
+        if: matrix.installation == 'fresh'
         run: docker build -f Dockerfile -t finbudget-api:ci .
 
       - name: Build Docker migration image
+        if: matrix.installation == 'fresh'
         run: docker build -f Dockerfile.migrations -t finbudget-migrations:ci .
+
+      - name: Verify isolated HTTPS publication and certificate renewal
+        if: matrix.installation == 'fresh'
+        timeout-minutes: 10
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: bash tools/test-publication.sh

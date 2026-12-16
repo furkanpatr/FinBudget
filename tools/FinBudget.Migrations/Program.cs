@@ -1,6 +1,5 @@
-﻿using DbUp;
 using Npgsql;
-using System.Reflection;
+using FinBudget.Migrations;
 
 var connectionString =
     Environment.GetEnvironmentVariable("FINBUDGET_MIGRATIONS_CONNECTION");
@@ -11,8 +10,23 @@ if (string.IsNullOrWhiteSpace(connectionString))
     return 1;
 }
 
-var connectionOptions =
-    new NpgsqlConnectionStringBuilder(connectionString);
+NpgsqlConnectionStringBuilder connectionOptions;
+try
+{
+    connectionOptions = new NpgsqlConnectionStringBuilder(connectionString);
+    if (Environment.GetEnvironmentVariable("FINBUDGET_DB_PASSWORD") is { } password)
+    {
+        if (password.Length == 0)
+            throw new ArgumentException();
+        connectionOptions.Password = password;
+        connectionString = connectionOptions.ConnectionString;
+    }
+}
+catch (Exception exception) when (exception is ArgumentException or FormatException or OverflowException)
+{
+    Console.Error.WriteLine("Migration bağlantı bilgisi geçersiz.");
+    return 1;
+}
 
 var databaseName = connectionOptions.Database ?? string.Empty;
 
@@ -42,55 +56,30 @@ if (!isTestDatabase && !isMainDatabaseAuthorized)
     return 1;
 }
 
-if (isTestDatabase)
+try
 {
-    var adminConnectionString =
-        new NpgsqlConnectionStringBuilder(connectionString)
-        {
-            Database = "postgres"
-        }.ConnectionString;
-
-    using var adminConnection =
-        new NpgsqlConnection(adminConnectionString);
-
-    adminConnection.Open();
-
-    using var checkCommand = new NpgsqlCommand(
-        "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = @name)",
-        adminConnection
-    );
-
-    checkCommand.Parameters.AddWithValue("name", databaseName);
-
-    var databaseExists = (bool)checkCommand.ExecuteScalar()!;
-
-    if (!databaseExists)
+    var result = MigrationRunner.Run(connectionString);
+    if (!result.Successful)
     {
-        using var createCommand = new NpgsqlCommand(
-            $"CREATE DATABASE \"{databaseName}\"",
-            adminConnection
-        );
-
-        createCommand.ExecuteNonQuery();
-
-        Console.WriteLine("Test veritabani otomatik olusturuldu.");
+        Console.Error.WriteLine("Migration başarısız oldu.");
+        return 1;
     }
+
+    Console.WriteLine($"Migration başarıyla tamamlandı. Uygulanan script: {result.Scripts.Count()}");
+    return 0;
 }
-
-var upgrader = DeployChanges.To
-    .PostgresqlDatabase(connectionString)
-    .WithScriptsEmbeddedInAssembly(Assembly.GetExecutingAssembly())
-    .WithTransactionPerScript()
-    .LogToConsole()
-    .Build();
-
-var result = upgrader.PerformUpgrade();
-
-if (!result.Successful)
+catch (InvalidOperationException exception)
 {
-    Console.Error.WriteLine("Migration başarısız oldu.");
+    Console.Error.WriteLine(exception.Message);
     return 1;
 }
-
-Console.WriteLine("Migration başarıyla tamamlandı.");
-return 0;
+catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InvalidCatalogName)
+{
+    Console.Error.WriteLine("Hedef veritabanı bulunamadı. Önce yönetici hesabıyla oluşturun.");
+    return 1;
+}
+catch (NpgsqlException)
+{
+    Console.Error.WriteLine("Migration bağlantısı veya veritabanı işlemi başarısız oldu.");
+    return 1;
+}

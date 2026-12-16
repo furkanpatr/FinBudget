@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Npgsql;
 
 namespace FinBudget.Api.Tests;
 
@@ -28,7 +29,7 @@ public class RecurringPaymentIntegrationTests
             name = "Test Recurring Payment",
             amount = 500,
             frequency = "monthly",
-            nextDueDate = DateOnly.FromDateTime(DateTime.Today.AddDays(-1)),
+            nextDueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-2)),
             importanceLevel = "medium",
             description = "Integration test"
         };
@@ -60,6 +61,13 @@ public class RecurringPaymentIntegrationTests
             1,
             json.GetProperty("createdCount").GetInt32()
         );
+
+        var secondProcessResponse = await client.PostAsync(
+            "/api/recurring-payments/process-due", null);
+        Assert.Equal(HttpStatusCode.OK, secondProcessResponse.StatusCode);
+        var secondJson =
+            await secondProcessResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(0, secondJson.GetProperty("createdCount").GetInt32());
     }
 
     [Fact]
@@ -77,7 +85,7 @@ public class RecurringPaymentIntegrationTests
             new AuthenticationHeaderValue("Bearer", token);
 
         var dueDate =
-            DateOnly.FromDateTime(DateTime.Today.AddDays(-1));
+            DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-2));
 
         var recurringRequest = new
         {
@@ -101,31 +109,75 @@ public class RecurringPaymentIntegrationTests
             createResponse.StatusCode
         );
 
-        var firstProcessResponse = await client.PostAsync(
+        var created = await createResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var recurringId = created.GetProperty("id").GetInt32();
+
+        // Seed a conflicting occurrence without processing the parent first.
+        // Its deliberately different values make accidental overwrites observable.
+        var postponedDate = dueDate.AddDays(4);
+        await using var connection = await PaymentTestDatabase.OpenAsync(factory);
+        await using var seedCommand = new NpgsqlCommand("""
+            INSERT INTO public.future_payments
+                (user_id, category_id, amount, planned_date, original_due_date,
+                 status, importance_level, payment_method_id, recurring_payment_id)
+            SELECT user_id, category_id, 321.45, @postponedDate, next_due_date,
+                   'paid', 'high', payment_method_id, id
+            FROM public.recurring_payments
+            WHERE id = @recurringId AND is_active AND next_due_date = @dueDate
+              AND next_due_date <= CURRENT_DATE
+            RETURNING id;
+            """, connection);
+        seedCommand.Parameters.AddWithValue("recurringId", recurringId);
+        seedCommand.Parameters.AddWithValue("dueDate", dueDate);
+        seedCommand.Parameters.AddWithValue("postponedDate", postponedDate);
+        var occurrenceId = Assert.IsType<int>(await seedCommand.ExecuteScalarAsync());
+
+        var processResponse = await client.PostAsync(
             "/api/recurring-payments/process-due",
             null
         );
 
-        var firstJson =
-            await firstProcessResponse.Content.ReadFromJsonAsync<JsonElement>();
-
-        Assert.Equal(
-            1,
-            firstJson.GetProperty("createdCount").GetInt32()
-        );
-
-        var secondProcessResponse = await client.PostAsync(
-            "/api/recurring-payments/process-due",
-            null
-        );
-
-        var secondJson =
-            await secondProcessResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(HttpStatusCode.OK, processResponse.StatusCode);
+        var processJson =
+            await processResponse.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(
             0,
-            secondJson.GetProperty("createdCount").GetInt32()
+            processJson.GetProperty("createdCount").GetInt32()
         );
+
+        // Advancing the still-active parent proves it was selected as due,
+        // rather than merely returning zero for an empty due list.
+        var parentResponse = await client.GetAsync("/api/recurring-payments");
+        Assert.Equal(HttpStatusCode.OK, parentResponse.StatusCode);
+        var parents = await parentResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var parent = Assert.Single(parents.EnumerateArray(),
+            payment => payment.GetProperty("id").GetInt32() == recurringId);
+        Assert.True(parent.GetProperty("isActive").GetBoolean());
+        Assert.Equal(dueDate.AddMonths(1).ToString("yyyy-MM-dd"),
+            parent.GetProperty("nextDueDate").GetString());
+
+        await using var occurrenceCommand = new NpgsqlCommand("""
+            SELECT f.id, f.original_due_date, f.planned_date, f.amount, f.status,
+                   f.importance_level, f.category_id, f.payment_method_id,
+                   f.user_id = r.user_id
+            FROM public.future_payments f
+            JOIN public.recurring_payments r ON r.id = f.recurring_payment_id
+            WHERE f.recurring_payment_id = @recurringId;
+            """, connection);
+        occurrenceCommand.Parameters.AddWithValue("recurringId", recurringId);
+        await using var reader = await occurrenceCommand.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        Assert.Equal(occurrenceId, reader.GetInt32(0));
+        Assert.Equal(dueDate, reader.GetFieldValue<DateOnly>(1));
+        Assert.Equal(postponedDate, reader.GetFieldValue<DateOnly>(2));
+        Assert.Equal(321.45m, reader.GetDecimal(3));
+        Assert.Equal("paid", reader.GetString(4));
+        Assert.Equal("high", reader.GetString(5));
+        Assert.Equal(1, reader.GetInt32(6));
+        Assert.Equal(1, reader.GetInt32(7));
+        Assert.True(reader.GetBoolean(8));
+        Assert.False(await reader.ReadAsync());
     }
 
     [Fact]

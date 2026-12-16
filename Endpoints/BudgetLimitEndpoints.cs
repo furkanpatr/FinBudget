@@ -94,11 +94,11 @@ public static class BudgetLimitEndpoints
                 return Results.Unauthorized();
             }
 
-            if (budget.CategoryId <= 0 || budget.Amount <= 0)
+            if (budget.CategoryId <= 0 || !Money.IsValid(budget.Amount))
             {
                 return Results.BadRequest(new
                 {
-                    message = "Kategori ID ve bütçe tutarı 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 
@@ -198,11 +198,11 @@ public static class BudgetLimitEndpoints
                 return Results.Unauthorized();
             }
 
-            if (budget.CategoryId <= 0 || budget.Amount <= 0)
+            if (budget.CategoryId <= 0 || !Money.IsValid(budget.Amount))
             {
                 return Results.BadRequest(new
                 {
-                    message = "Kategori ID ve bütçe tutarı 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 

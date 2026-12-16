@@ -194,14 +194,13 @@ public static class ExpenseEndpoints
                 return Results.Unauthorized();
             }
 
-            // Validation: Tutar ve ID değerleri 0'dan büyük olmalıdır, yer bilgisi boş olamaz
-            if (expense.Amount <= 0 ||
+            if (!Money.IsValid(expense.Amount) ||
                 expense.CategoryId <= 0 ||
                 expense.PaymentMethodId <= 0)
             {
                 return Results.BadRequest(new
                 {
-                    message = "Tutar ve ID değerleri 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 
@@ -300,13 +299,13 @@ public static class ExpenseEndpoints
                 return Results.Unauthorized();
             }
 
-            if (expense.Amount <= 0 ||
+            if (!Money.IsValid(expense.Amount) ||
                 expense.CategoryId <= 0 ||
                 expense.PaymentMethodId <= 0)
             {
                 return Results.BadRequest(new
                 {
-                    message = "Tutar ve ID değerleri 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 

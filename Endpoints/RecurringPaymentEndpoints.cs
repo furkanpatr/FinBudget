@@ -99,11 +99,11 @@ public static class RecurringPaymentEndpoints
 
             if (recurringPayment.CategoryId <= 0 ||
                 recurringPayment.PaymentMethodId <= 0 ||
-                recurringPayment.Amount <= 0)
+                !Money.IsValid(recurringPayment.Amount))
             {
                 return Results.BadRequest(new
                 {
-                    message = "Kategori ID, ödeme yöntemi ID ve tutar 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 
@@ -222,11 +222,11 @@ public static class RecurringPaymentEndpoints
 
             if (recurringPayment.CategoryId <= 0 ||
                 recurringPayment.PaymentMethodId <= 0 ||
-                recurringPayment.Amount <= 0)
+                !Money.IsValid(recurringPayment.Amount))
             {
                 return Results.BadRequest(new
                 {
-                    message = "Kategori ID, ödeme yöntemi ID ve tutar 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 

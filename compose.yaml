@@ -5,12 +5,15 @@ services:
     image: postgres:18
     environment:
       POSTGRES_DB: finbudget
-      POSTGRES_USER: finbudget_app
+      POSTGRES_USER: finbudget_bootstrap
       POSTGRES_PASSWORD: ${FINBUDGET_POSTGRES_PASSWORD:?Database password is required}
+      FINBUDGET_RUNTIME_PASSWORD: ${FINBUDGET_RUNTIME_PASSWORD:?Runtime password is required}
+      FINBUDGET_MIGRATOR_PASSWORD: ${FINBUDGET_MIGRATOR_PASSWORD:?Migrator password is required}
     volumes:
       - finbudget_postgres_data:/var/lib/postgresql
+      - ./Database/Roles/bootstrap.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U finbudget_app -d finbudget" ]
+      test: [ "CMD", "pg_isready", "-h", "127.0.0.1", "-U", "finbudget_migrator", "-d", "finbudget" ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -20,12 +23,37 @@ services:
       context: .
       dockerfile: Dockerfile.migrations
     environment:
-      FINBUDGET_MIGRATIONS_CONNECTION: "Host=db;Port=5432;Database=finbudget;Username=finbudget_app;Password=${FINBUDGET_POSTGRES_PASSWORD:?Database password is required}"
+      FINBUDGET_MIGRATIONS_CONNECTION: "Host=db;Port=5432;Database=finbudget;Username=finbudget_migrator"
+      FINBUDGET_DB_PASSWORD: ${FINBUDGET_MIGRATOR_PASSWORD:?Migrator password is required}
       FINBUDGET_ALLOW_DOCKER_DB: "YES"
       FINBUDGET_ALLOW_MAIN_DB: "YES"
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
+
+  grants:
+    image: postgres:18
+    entrypoint: ["psql", "-X", "-h", "db", "-U", "finbudget_migrator", "-d", "finbudget", "-f", "/grants.sql"]
+    volumes:
+      - ./Database/Roles/grants.sql:/grants.sql:ro
+    environment:
+      PGPASSWORD: ${FINBUDGET_MIGRATOR_PASSWORD:?Migrator password is required}
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    restart: "no"
+
+  verify:
+    image: postgres:18
+    entrypoint: ["psql", "-X", "-h", "db", "-U", "finbudget_runtime", "-d", "finbudget", "-f", "/verify.sql"]
+    volumes:
+      - ./Database/Roles/verify.sql:/verify.sql:ro
+    environment:
+      PGPASSWORD: ${FINBUDGET_RUNTIME_PASSWORD:?Runtime password is required}
+    depends_on:
+      grants:
+        condition: service_completed_successfully
     restart: "no"
 
   api:
@@ -41,10 +69,11 @@ services:
       - dp_cert_password
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=finbudget;Username=finbudget_app;Password=${FINBUDGET_POSTGRES_PASSWORD:?Database password is required}"
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=finbudget;Username=finbudget_runtime"
+      FINBUDGET_DB_PASSWORD: ${FINBUDGET_RUNTIME_PASSWORD:?Runtime password is required}
       Jwt__Key: "${FINBUDGET_JWT_KEY:?JWT secret is required}"
     depends_on:
-      migrations:
+      verify:
         condition: service_completed_successfully
     restart: unless-stopped
 

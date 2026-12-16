@@ -1,0 +1,36 @@
+# Merge with compose.yaml only for TLS staging. Local access remains the default.
+services:
+  api:
+    ports: !reset []
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Publication__Enabled: "true"
+      Publication__Host: ${FINBUDGET_PUBLIC_HOST:?Set the single TLS hostname}
+      Publication__TrustedProxy: 172.30.249.2
+    networks:
+      default: {}
+      edge:
+        ipv4_address: 172.30.249.3
+
+  proxy:
+    image: nginx:stable-alpine
+    ports:
+      - "${FINBUDGET_TLS_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./.secrets/tls:/etc/nginx/tls:ro
+    networks:
+      edge:
+        ipv4_address: 172.30.249.2
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+networks:
+  default:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.249.0/29

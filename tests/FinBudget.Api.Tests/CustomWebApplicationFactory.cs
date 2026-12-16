@@ -1,7 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
-using Npgsql;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FinBudget.Api.Tests;
 
@@ -10,28 +11,23 @@ public class CustomWebApplicationFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Each test host owns its keys and never touches the developer's key ring.
+        builder.ConfigureServices(services =>
+            services.AddDataProtection().UseEphemeralDataProtectionProvider());
+
+        var connectionString = TestDatabaseConnection.Resolve(
+            Environment.GetEnvironmentVariable("FINBUDGET_TEST_CONNECTION"),
+            () => new ConfigurationBuilder()
+                .AddUserSecrets<Program>(optional: true)
+                .Build()
+                .GetConnectionString("DefaultConnection")
+        );
+
         builder.ConfigureAppConfiguration((context, config) =>
         {
-            var configuration = config.Build();
-
-            var connectionString =
-                Environment.GetEnvironmentVariable("FINBUDGET_MIGRATIONS_CONNECTION");
-
-            if (string.IsNullOrWhiteSpace(connectionString))
-            {
-                connectionString = configuration.GetConnectionString("DefaultConnection");
-            }
-
-            var connectionBuilder =
-                new NpgsqlConnectionStringBuilder(connectionString)
-                {
-                    Database = "finbudget_automated_test"
-                };
-
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] =
-                    connectionBuilder.ConnectionString
+                ["ConnectionStrings:DefaultConnection"] = connectionString
             });
         });
     }

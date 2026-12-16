@@ -97,12 +97,12 @@ public static class IncomeEndpoints
                 return Results.Unauthorized();
             }
 
-            if (income.Amount <= 0 ||
+            if (!Money.IsValid(income.Amount) ||
                 income.IncomeCategoryId <= 0)
             {
                 return Results.BadRequest(new
                 {
-                    message = "Tutar ve kategori ID değeri 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 
@@ -193,12 +193,12 @@ public static class IncomeEndpoints
                 return Results.Unauthorized();
             }
 
-            if (income.Amount <= 0 ||
+            if (!Money.IsValid(income.Amount) ||
                 income.IncomeCategoryId <= 0)
             {
                 return Results.BadRequest(new
                 {
-                    message = "Tutar ve kategori ID değeri 0'dan büyük olmalıdır"
+                    message = Money.ValidationMessage
                 });
             }
 

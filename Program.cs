@@ -5,8 +5,18 @@ using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography.X509Certificates;
 using FinBudget.Api.Middleware;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+if (Environment.GetEnvironmentVariable("FINBUDGET_DB_PASSWORD") is { } dbPassword)
+{
+    if (string.IsNullOrEmpty(dbPassword) ||
+        builder.Configuration.GetConnectionString("DefaultConnection") is not { } connection)
+        throw new InvalidOperationException("Database service configuration is incomplete.");
+
+    builder.Configuration["ConnectionStrings:DefaultConnection"] =
+        new NpgsqlConnectionStringBuilder(connection) { Password = dbPassword }.ConnectionString;
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options =>
 {
@@ -19,6 +29,9 @@ builder.Logging.AddJsonConsole(options =>
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
+// Keep JSON binding failures at HTTP 400 in Development too. Otherwise the
+// exception handler turns rejected request amounts into HTTP 500 responses.
+builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
 var certificatePath = "/run/secrets/dataprotection.pfx";
 var passwordPath = "/run/secrets/dp_cert_password";
@@ -109,6 +122,16 @@ builder.Services
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
+
+var publication = PublicationBoundary.FromConfiguration(app.Configuration);
+if (publication is not null)
+{
+    // The IIS out-of-process startup filter can replace the peer address before this guard.
+    if (builder.WebHost.GetSetting("UseIISIntegration") is not null)
+        throw new InvalidOperationException("Publication mode requires a direct Kestrel listener behind the trusted proxy.");
+
+    app.Use(next => context => publication.InvokeAsync(context, next));
+}
 
 app.UseExceptionHandler();
 
