@@ -1,3 +1,4 @@
+using FinBudget.Api.Services;
 using Npgsql;
 using FinBudget.Api.Models;
 using System.Security.Claims;
@@ -5,12 +6,29 @@ using FinBudget.Api.Helpers;
 
 namespace FinBudget.Api.Endpoints;
 
-// Expense ile ilgili endpoint'leri tek yerde toplar.
 public static class ExpenseEndpoints
 {
+    private static async Task<IResult?> CheckExpenseAsync(
+        NpgsqlConnection db, NpgsqlTransaction tx, int id, int userId)
+    {
+        await using var guard = new NpgsqlCommand(
+            "SELECT id FROM expenses WHERE id=@id AND user_id=@uid FOR UPDATE", db, tx);
+        guard.Parameters.AddWithValue("id", id);
+        guard.Parameters.AddWithValue("uid", userId);
+        if (await guard.ExecuteScalarAsync() == null)
+            return Results.NotFound(new { message = "Harcama bulunamadı" });
+
+        // Kilidi beklerken tamamlanan eşleştirmeleri yeni sorguda görebiliriz.
+        await using var linked = new NpgsqlCommand(
+            "SELECT 1 FROM payment_expenses WHERE expense_id=@id", db, tx);
+        linked.Parameters.AddWithValue("id", id);
+        if (await linked.ExecuteScalarAsync() != null)
+            return Results.Conflict(new { message = "Ödemeye bağlı gider değiştirilemez veya silinemez." });
+        return null;
+    }
+
     public static void MapExpenseEndpoints(this WebApplication app)
     {
-        // Veritabanındaki tüm harcamaları getiren endpoint
         app.MapGet("/api/expenses", async (
             IConfiguration configuration,
             ClaimsPrincipal user,
@@ -42,7 +60,11 @@ public static class ExpenseEndpoints
                         date,
                         place,
                         description,
-                        payment_method_id
+                        payment_method_id,
+                        (SELECT future_payment_id FROM payment_expenses WHERE expense_id = expenses.id),
+                        account_id, (SELECT name FROM accounts WHERE id=expenses.account_id AND user_id=expenses.user_id),
+                        card_id, (SELECT name FROM cards WHERE id=expenses.card_id AND user_id=expenses.user_id),
+                        installment_count
                     FROM expenses
                     WHERE user_id = @userId
                     ORDER BY id;
@@ -68,7 +90,13 @@ public static class ExpenseEndpoints
                         DateOnly.FromDateTime(reader.GetDateTime(4)),
                         reader.IsDBNull(5) ? null : reader.GetString(5),
                         reader.IsDBNull(6) ? null : reader.GetString(6),
-                        reader.GetInt32(7)
+                        reader.GetInt32(7),
+                        reader.IsDBNull(8) ? null : reader.GetInt32(8),
+                        reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                        reader.IsDBNull(10) ? null : reader.GetString(10),
+                        reader.IsDBNull(11) ? null : reader.GetInt32(11),
+                        reader.IsDBNull(12) ? null : reader.GetString(12),
+                        reader.GetInt16(13)
                     ));
                 }
 
@@ -90,7 +118,6 @@ public static class ExpenseEndpoints
         })
         .RequireAuthorization();
 
-        // ID ile tek bir harcamayı veritabanından getiren endpoint
         app.MapGet("/api/expenses/{id}", async (
             int id,
             IConfiguration configuration,
@@ -129,7 +156,11 @@ public static class ExpenseEndpoints
                         date,
                         place,
                         description,
-                        payment_method_id
+                        payment_method_id,
+                        (SELECT future_payment_id FROM payment_expenses WHERE expense_id = expenses.id),
+                        account_id, (SELECT name FROM accounts WHERE id=expenses.account_id AND user_id=expenses.user_id),
+                        card_id, (SELECT name FROM cards WHERE id=expenses.card_id AND user_id=expenses.user_id),
+                        installment_count
                     FROM expenses
                     WHERE id = @id
                       AND user_id = @userId;
@@ -160,7 +191,13 @@ public static class ExpenseEndpoints
                     DateOnly.FromDateTime(reader.GetDateTime(4)),
                     reader.IsDBNull(5) ? null : reader.GetString(5),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
-                    reader.GetInt32(7)
+                    reader.GetInt32(7),
+                    reader.IsDBNull(8) ? null : reader.GetInt32(8),
+                    reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                    reader.IsDBNull(10) ? null : reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetInt32(11),
+                    reader.IsDBNull(12) ? null : reader.GetString(12),
+                    reader.GetInt16(13)
                 );
 
                 return Results.Ok(expense);
@@ -181,7 +218,6 @@ public static class ExpenseEndpoints
         })
         .RequireAuthorization();
 
-        // Yeni harcamayı veritabanına ekleyen endpoint
         app.MapPost("/api/expenses", async (
             ExpenseRequest expense,
             IConfiguration configuration,
@@ -194,15 +230,20 @@ public static class ExpenseEndpoints
                 return Results.Unauthorized();
             }
 
+            var source = new PaymentSource(expense.AccountId, expense.CardId, expense.InstallmentCount);
+            var method = source.ResolveMethod(expense.PaymentMethodId);
             if (!Money.IsValid(expense.Amount) ||
                 expense.CategoryId <= 0 ||
-                expense.PaymentMethodId <= 0)
+                method <= 0)
             {
                 return Results.BadRequest(new
                 {
                     message = Money.ValidationMessage
                 });
             }
+
+            if (!source.IsValid(method, expense.Amount, expense.Date))
+                return Results.BadRequest(new { message = "Hesap, kart, ödeme yöntemi veya taksit sayısını kontrol edin." });
 
             if (string.IsNullOrWhiteSpace(expense.Place))
             {
@@ -222,11 +263,13 @@ public static class ExpenseEndpoints
 
                 await connection.OpenAsync();
 
+                if (!await source.IsActiveAsync(connection, null, userId, default))
+                    return Results.BadRequest(new { message = "Hesap veya kart bulunamadı ya da arşivde." });
                 var sql = """
                     INSERT INTO expenses
-                        (user_id, category_id, amount, date, place, description, payment_method_id)
+                        (user_id, category_id, amount, date, place, description, payment_method_id, account_id, card_id, installment_count)
                     VALUES
-                        (@userId, @categoryId, @amount, @date, @place, @description, @paymentMethodId)
+                        (@userId, @categoryId, @amount, @date, @place, @description, @paymentMethodId, @account, @card, COALESCE(@parts,1))
                     RETURNING id;
                     """;
 
@@ -239,7 +282,8 @@ public static class ExpenseEndpoints
                 command.Parameters.AddWithValue("date", expense.Date);
                 command.Parameters.AddWithValue("place", expense.Place);
                 command.Parameters.AddWithValue("description", expense.Description);
-                command.Parameters.AddWithValue("paymentMethodId", expense.PaymentMethodId);
+                source.Bind(command);
+                command.Parameters.AddWithValue("paymentMethodId", method);
 
                 var newId =
                     (int)(await command.ExecuteScalarAsync())!;
@@ -253,7 +297,6 @@ public static class ExpenseEndpoints
                     }
                 );
             }
-            // Foreign key constraint hatası yakalanırsa kullanıcıya anlamlı bir mesaj döndürülür
             catch (PostgresException ex) when (ex.SqlState == "23503")
             {
                 return Results.BadRequest(new
@@ -261,7 +304,6 @@ public static class ExpenseEndpoints
                     message = "Gönderilen CategoryId veya PaymentMethodId geçerli değil"
                 });
             }
-            // Diğer beklenmeyen hatalar için genel bir hata mesajı döndürülür
             catch (Exception ex)
             {
                 var logger = loggerFactory.CreateLogger("ExpenseEndpoints");
@@ -278,7 +320,6 @@ public static class ExpenseEndpoints
         })
         .RequireAuthorization();
 
-        // ID ile bir harcamayı veritabanında güncelleyen endpoint
         app.MapPut("/api/expenses/{id}", async (
             int id,
             ExpenseRequest expense,
@@ -299,15 +340,20 @@ public static class ExpenseEndpoints
                 return Results.Unauthorized();
             }
 
+            var source = new PaymentSource(expense.AccountId, expense.CardId, expense.InstallmentCount);
+            var method = source.ResolveMethod(expense.PaymentMethodId);
             if (!Money.IsValid(expense.Amount) ||
                 expense.CategoryId <= 0 ||
-                expense.PaymentMethodId <= 0)
+                method <= 0)
             {
                 return Results.BadRequest(new
                 {
                     message = Money.ValidationMessage
                 });
             }
+
+            if (!source.IsValid(method, expense.Amount, expense.Date))
+                return Results.BadRequest(new { message = "Hesap, kart, ödeme yöntemi veya taksit sayısını kontrol edin." });
 
             if (string.IsNullOrWhiteSpace(expense.Place))
             {
@@ -326,7 +372,20 @@ public static class ExpenseEndpoints
                     new NpgsqlConnection(connectionString);
 
                 await connection.OpenAsync();
+                await using var tx = await connection.BeginTransactionAsync();
+                var error = await CheckExpenseAsync(connection, tx, id, userId);
+                if (error != null) return error;
 
+                if (!await source.IsActiveAsync(connection, tx, userId, default))
+                    return Results.BadRequest(new { message = "Hesap veya kart bulunamadı ya da arşivde." });
+                if (expense.InstallmentCount == null && method == 3)
+                {
+                    await using var prior = new NpgsqlCommand("SELECT installment_count FROM expenses WHERE id=@id AND user_id=@uid", connection, tx);
+                    prior.Parameters.AddWithValue("id", id);
+                    prior.Parameters.AddWithValue("uid", userId);
+                    if (!PaymentSource.ValidCount((short)(await prior.ExecuteScalarAsync())!, expense.Amount, expense.Date))
+                        return Results.BadRequest(new { message = "Tutar veya tarih taksit planına uygun değil." });
+                }
                 var sql = """
                     UPDATE expenses
                     SET
@@ -335,13 +394,19 @@ public static class ExpenseEndpoints
                         date = @date,
                         place = @place,
                         description = @description,
-                        payment_method_id = @paymentMethodId
+                        payment_method_id = @paymentMethodId,
+                        account_id = CASE WHEN @clearSource OR @card IS NOT NULL OR @paymentMethodId=3 THEN NULL
+                                          ELSE COALESCE(@account,account_id) END,
+                        card_id = CASE WHEN @clearSource OR @account IS NOT NULL OR @paymentMethodId<>3 THEN NULL
+                                       ELSE COALESCE(@card,card_id) END,
+                        installment_count = CASE WHEN @paymentMethodId<>3 THEN 1
+                                                 ELSE COALESCE(@parts,installment_count) END
                     WHERE id = @id
                       AND user_id = @userId;
                     """;
 
                 await using var command =
-                    new NpgsqlCommand(sql, connection);
+                    new NpgsqlCommand(sql, connection, tx);
 
                 command.Parameters.AddWithValue("id", id);
                 command.Parameters.AddWithValue("userId", userId);
@@ -350,7 +415,9 @@ public static class ExpenseEndpoints
                 command.Parameters.AddWithValue("date", expense.Date);
                 command.Parameters.AddWithValue("place", expense.Place);
                 command.Parameters.AddWithValue("description", expense.Description);
-                command.Parameters.AddWithValue("paymentMethodId", expense.PaymentMethodId);
+                source.Bind(command);
+                command.Parameters.AddWithValue("clearSource", expense.ClearSource);
+                command.Parameters.AddWithValue("paymentMethodId", method);
 
                 var affectedRows =
                     await command.ExecuteNonQueryAsync();
@@ -363,6 +430,7 @@ public static class ExpenseEndpoints
                     });
                 }
 
+                await tx.CommitAsync();
                 return Results.Ok(new
                 {
                     message = "Harcama başarıyla güncellendi"
@@ -391,7 +459,6 @@ public static class ExpenseEndpoints
         })
         .RequireAuthorization();
 
-        // ID ile bir harcamayı veritabanından silen endpoint
         app.MapDelete("/api/expenses/{id}", async (
             int id,
             IConfiguration configuration,
@@ -420,6 +487,9 @@ public static class ExpenseEndpoints
                     new NpgsqlConnection(connectionString);
 
                 await connection.OpenAsync();
+                await using var tx = await connection.BeginTransactionAsync();
+                var error = await CheckExpenseAsync(connection, tx, id, userId);
+                if (error != null) return error;
 
                 var sql = """
                     DELETE FROM expenses
@@ -428,7 +498,7 @@ public static class ExpenseEndpoints
                     """;
 
                 await using var command =
-                    new NpgsqlCommand(sql, connection);
+                    new NpgsqlCommand(sql, connection, tx);
 
                 command.Parameters.AddWithValue("id", id);
                 command.Parameters.AddWithValue("userId", userId);
@@ -444,6 +514,7 @@ public static class ExpenseEndpoints
                     });
                 }
 
+                await tx.CommitAsync();
                 return Results.Ok(new
                 {
                     message = "Harcama başarıyla silindi"

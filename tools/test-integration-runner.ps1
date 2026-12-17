@@ -81,7 +81,7 @@ function Invoke-RunnerExpectingFailure {
 }
 
 try {
-    # Use synthetic values only; this test never resolves User Secrets or calls a real dotnet process.
+    # Tamamı örnek değerlerdir. Gerçek User Secrets ve dotnet komutları kullanılmaz.
     $script:expectedEnvironment = @{
         FINBUDGET_DB_PASSWORD = "synthetic-service"
         FINBUDGET_POSTGRES_PASSWORD = "synthetic-admin"
@@ -95,7 +95,7 @@ try {
         FINBUDGET_ALLOW_DOCKER_DB = "prior-docker"
     }
 
-    # Invalid host and invalid database must stop before migration or test commands.
+    # Geçersiz hedefte hiçbir komut çalışmamalı.
     foreach ($badConnection in @(
         "Host=example.invalid;Database=finbudget_automated_test;Username=synthetic;Password=synthetic",
         "Host=localhost;Database=finbudget;Username=synthetic;Password=synthetic",
@@ -114,7 +114,7 @@ try {
         Assert-RestoredEnvironment
     }
 
-    # An invalid independent migration target, or one that differs from runtime target, must stop before dotnet.
+    # Geçiş ve test bağlantıları aynı veritabanını göstermeli.
     $migrationConnections = @(
         "Host=localhost;Port=invalid;Database=finbudget_automated_test;Username=migrator;Password=synthetic",
         "Host=localhost;Server=example.invalid;Database=finbudget_automated_test",
@@ -136,7 +136,7 @@ try {
         Assert-RestoredEnvironment
     }
 
-    # A migration failure restores all variables and prevents the test command.
+    # Geçiş başarısız olursa testler başlamamalı ve ortam geri yüklenmeli.
     $script:expectedEnvironment.FINBUDGET_TEST_CONNECTION = "Host=localhost;Database=finbudget_automated_test;Username=synthetic;Password=synthetic"
     $script:expectedEnvironment.FINBUDGET_TEST_MIGRATIONS_CONNECTION = "Host=localhost;Port=5432;Database=finbudget_automated_test;Username=migrator;Password=synthetic"
     foreach ($name in $environmentNames) {
@@ -151,7 +151,6 @@ try {
     Assert-Equal $script:dotnetCalls[0].TestMigrationsConnection $null "Migration input variable leaked into migration."
     Assert-RestoredEnvironment
 
-    # A test failure also restores all variables.
     foreach ($name in $environmentNames) {
         [Environment]::SetEnvironmentVariable($name, $script:expectedEnvironment[$name], "Process")
     }
@@ -164,7 +163,6 @@ try {
     Assert-Equal $script:dotnetCalls[1].TestMigrationsConnection $null "Migration input variable leaked into tests."
     Assert-RestoredEnvironment
 
-    # Success exercises both calls and verifies the connection is passed only where expected.
     foreach ($name in $environmentNames) {
         [Environment]::SetEnvironmentVariable($name, $script:expectedEnvironment[$name], "Process")
     }
@@ -184,7 +182,7 @@ try {
     Assert-Equal $script:dotnetCalls[1].TestMigrationsConnection $null "Migration input variable leaked into tests."
     Assert-RestoredEnvironment
 
-    # With no separate migration credential, legacy runs continue to use the validated runtime connection.
+    # Ayrı geçiş hesabı verilmezse eski kurulumların doğrulanmış bağlantısı kullanılır.
     foreach ($name in $environmentNames) {
         [Environment]::SetEnvironmentVariable($name, $script:expectedEnvironment[$name], "Process")
     }

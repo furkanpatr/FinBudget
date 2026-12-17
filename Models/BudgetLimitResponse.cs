@@ -5,5 +5,6 @@ public record BudgetLimitResponse(
     int UserId,
     int CategoryId,
     decimal Amount,
-    DateOnly Period
+    DateOnly Period,
+    decimal SpentAmount = 0
 );

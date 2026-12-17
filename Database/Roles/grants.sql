@@ -12,14 +12,15 @@ BEGIN
 END
 $guard$;
 
--- No blanket grants to future tables, the journal or identity sequences.
+-- API hesabına yeni tablolar, diziler ve geçiş günlüğü için toplu yetki vermeyin.
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, finbudget_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, finbudget_runtime;
 GRANT SELECT ON public.categories, public.income_categories, public.payment_methods
     TO finbudget_runtime;
-GRANT SELECT, INSERT ON public.users, public.future_payment_history
+GRANT SELECT, INSERT ON public.users, public.future_payment_history, public.expense_imports, public.payment_expenses
     TO finbudget_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.expenses, public.incomes,
     public.budget_limits, public.recurring_payments, public.future_payments
     TO finbudget_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.accounts, public.cards TO finbudget_runtime;
 COMMIT;

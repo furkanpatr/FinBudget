@@ -17,6 +17,7 @@ if (Environment.GetEnvironmentVariable("FINBUDGET_DB_PASSWORD") is { } dbPasswor
     builder.Configuration["ConnectionStrings:DefaultConnection"] =
         new NpgsqlConnectionStringBuilder(connection) { Password = dbPassword }.ConnectionString;
 }
+
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options =>
 {
@@ -25,12 +26,10 @@ builder.Logging.AddJsonConsole(options =>
     options.IncludeScopes = false;
 });
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
-// Keep JSON binding failures at HTTP 400 in Development too. Otherwise the
-// exception handler turns rejected request amounts into HTTP 500 responses.
+
+// Geçersiz tutar içeren istekler geliştirme ortamında da 500 yerine 400 dönsün.
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
 
 var certificatePath = "/run/secrets/dataprotection.pfx";
@@ -68,7 +67,6 @@ if (File.Exists(certificatePath))
         .ProtectKeysWithCertificate(certificate);
 }
 
-// JWT secret key'i uygulama ayarlarından alır.
 var jwtKey = builder.Configuration["Jwt:Key"];
 
 if (string.IsNullOrWhiteSpace(jwtKey) ||
@@ -90,35 +88,24 @@ if (string.IsNullOrWhiteSpace(jwtIssuer) ||
     );
 }
 
-// JWT Bearer authentication ayarlarını uygulamaya ekler.
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            // Token'ı üreten uygulamayı doğrular.
             ValidateIssuer = true,
             ValidIssuer = jwtIssuer,
-
-            // Token'ın hedeflediği istemciyi doğrular.
             ValidateAudience = true,
             ValidAudience = jwtAudience,
-
-            // Token'ın süresinin dolup dolmadığını kontrol eder.
             ValidateLifetime = true,
-
-            // Token'ın doğru secret key ile imzalanıp imzalanmadığını kontrol eder.
             ValidateIssuerSigningKey = true,
-
-            // JWT token'larının doğrulanmasında kullanılacak secret key.
             IssuerSigningKey = new SymmetricSecurityKey(
                 Encoding.UTF8.GetBytes(jwtKey!)
             )
         };
     });
 
-// Yetkilendirme sistemini uygulamaya ekler.
 builder.Services.AddAuthorization();
 
 var app = builder.Build();
@@ -126,7 +113,7 @@ var app = builder.Build();
 var publication = PublicationBoundary.FromConfiguration(app.Configuration);
 if (publication is not null)
 {
-    // The IIS out-of-process startup filter can replace the peer address before this guard.
+    // IIS, bağlantının kaynak adresini denetimden önce değiştirebilir.
     if (builder.WebHost.GetSetting("UseIISIntegration") is not null)
         throw new InvalidOperationException("Publication mode requires a direct Kestrel listener behind the trusted proxy.");
 
@@ -135,40 +122,30 @@ if (publication is not null)
 
 app.UseExceptionHandler();
 
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache"
+});
 app.UseRouting();
 app.UseMiddleware<RequestLoggingMiddleware>();
-
-// Gelen isteklerde kullanıcının kimliğini JWT üzerinden doğrular.
 app.UseAuthentication();
-
-// Doğrulanan kullanıcının endpoint'e erişim yetkisini kontrol eder.
 app.UseAuthorization();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 }
 
-// Expense endpoint'lerini uygulamaya ekler.
+app.MapPaymentSourceEndpoints();
 app.MapExpenseEndpoints();
-
-// Authentication işlemlerine ait endpoint'leri uygulamaya ekler.
+app.MapExpenseImportEndpoints();
 app.MapAuthEndpoints();
-
-// Future payment işlemlerine ait endpoint'leri uygulamaya kaydeder.
 app.MapFuturePaymentEndpoints();
-
-// Report işlemlerine ait endpoint'leri uygulamaya kaydeder.
 app.MapReportEndpoints();
-
-// Income işlemlerine ait endpoint'leri uygulamaya kaydeder.
+app.MapDashboardEndpoints();
 app.MapIncomeEndpoints();
-
-// Budget limit işlemlerine ait endpoint'leri uygulamaya kaydeder.
 app.MapBudgetLimitEndpoints();
-
-// Recurring payment işlemlerine ait endpoint'leri uygulamaya kaydeder.
 app.MapRecurringPaymentEndpoints();
 
 app.Run();

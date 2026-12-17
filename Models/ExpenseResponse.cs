@@ -1,6 +1,5 @@
 namespace FinBudget.Api.Models;
 
-// API'den dışarı dönen harcama verisinin yapısını temsil eder.
 public record ExpenseResponse(
     int Id,
     int UserId,
@@ -9,5 +8,8 @@ public record ExpenseResponse(
     DateOnly Date,
     string? Place,
     string? Description,
-    int PaymentMethodId
+    int PaymentMethodId,
+    int? FuturePaymentId = null,
+    int? AccountId = null, string? AccountName = null,
+    int? CardId = null, string? CardName = null, int InstallmentCount = 1
 );

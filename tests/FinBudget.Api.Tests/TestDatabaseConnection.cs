@@ -46,7 +46,7 @@ internal static class TestDatabaseConnection
         }
         catch (Exception)
         {
-            // Parser exceptions can contain pieces of the supplied connection string.
+            // Ayrıştırma hatası bağlantı bilgilerini içerebilir.
             throw new InvalidOperationException(
                 "The integration test connection string is invalid."
             );
@@ -57,7 +57,7 @@ internal static class TestDatabaseConnection
                 "Integration tests require Host=localhost or 127.0.0.1."
             );
 
-        // Only the trusted local development fallback may change the database.
+        // Veritabanı adını yalnızca yerel User Secrets bağlantısında değiştirebiliriz.
         if (fromUserSecrets)
             connection.Database = DatabaseName;
 

@@ -10,7 +10,7 @@ internal static class MigrationRunner
 {
     private const string CurrentPrefix = "FinBudget.Migrations.";
     private const string LegacyPrefix = "PersonalFinanceTracker.Migrations.";
-    // Verified against the manifest produced from the parent of commit 612e180.
+    // Eski kaynak adları 612e180 öncesindeki derlemeden doğrulandı.
     private static readonly string[] HistoricalFiles =
     [
         "001_initial_schema.sql",
@@ -46,15 +46,13 @@ internal static class MigrationRunner
             expectedNames.Any(name => !name.StartsWith(CurrentPrefix, StringComparison.Ordinal)))
             throw new InvalidOperationException("Migration script manifest is unexpected; no changes applied.");
 
-        // All SQL (including the unqualified ALTER in 003) and the DbUp journal
-        // must resolve in public, regardless of the role's configured search path.
+        // 003 betiği şema belirtmez. Hem betikler hem DbUp günlüğü public şemasını kullanmalı.
         var options = new NpgsqlConnectionStringBuilder(connectionString)
         {
             SearchPath = "public"
         };
 
-        // Keep a separate physical session for the database-scoped lock, covering
-        // history inspection, DbUp's transactions, and journal writes.
+        // Ayrı oturumdaki kilit, ilk kontrolden son günlük kaydına kadar tutulur.
         var lockOptions = new NpgsqlConnectionStringBuilder(options.ConnectionString)
         {
             Pooling = false
@@ -74,9 +72,7 @@ internal static class MigrationRunner
         var effectiveScripts = MatchHistory(scripts, history);
         VerifySchema(lockConnection, relations, history.Length);
 
-        // An applied legacy resource keeps its original name in this run's script
-        // catalog, so DbUp recognizes it. Unapplied scripts use the stable current
-        // names. Do not mark scripts as executed or rewrite any existing journal row.
+        // DbUp eski betikleri yeniden çalıştırmasın diye kayıtlı adlarını bu çalıştırmada koruyoruz.
         return BuildEngine(options.ConnectionString, effectiveScripts).PerformUpgrade();
     }
 
@@ -91,8 +87,7 @@ internal static class MigrationRunner
         return builder.Build();
     }
 
-    // The default CREATE SCHEMA IF NOT EXISTS requires database-level CREATE
-    // even when public already exists. Provisioning owns schema creation.
+    // Şema hazır olsa bile CREATE SCHEMA yetki ister. Kurulumda oluşturulan public şemasını kullanıyoruz.
     private sealed class ExistingSchemaExecutor(UpgradeConfiguration config)
         : PostgresqlScriptExecutor(() => config.ConnectionManager, () => config.Log,
             "public", () => config.VariablesEnabled, config.ScriptPreprocessors, () => config.Journal)
@@ -135,8 +130,7 @@ internal static class MigrationRunner
         return effective;
     }
 
-    // DbUp PostgreSQL 7.0.1 uses these columns. Read in actual application order
-    // (not DbUp's alphabetical GetExecutedScripts order) to detect invalid history.
+    // Sıra hatalarını bulmak için kayıtları betik adına göre değil, uygulanma sırasıyla okuyoruz.
     private static string[] ReadHistory(NpgsqlConnection connection)
     {
         using var command = new NpgsqlCommand("""
@@ -166,8 +160,7 @@ internal static class MigrationRunner
         return result;
     }
 
-    // A matching journal is necessary, but an unjournaled or incompatible schema
-    // must not be silently adopted. These checks cover the known 001–003 shape.
+    // Günlük tek başına yeterli olmayabilir. 001–003 ile oluşturulan temel yapıları da denetliyoruz.
     private static void VerifySchema(NpgsqlConnection connection, HashSet<string> relations, int applied)
     {
         relations.Remove("schemaversions");
@@ -187,8 +180,7 @@ internal static class MigrationRunner
         if (!baseTables.All(relations.Contains))
             throw InvalidSchema();
 
-        // Validate the key baseline objects and the exact 003 boundary. Extra
-        // unrelated tables in an already-journaled database are not a problem.
+        // Geçmişi bilinen veritabanında ilgisiz tablolar bu kontrolü etkilemez.
         using var command = new NpgsqlCommand("""
             SELECT
                 (SELECT count(*) FROM pg_catalog.pg_constraint c

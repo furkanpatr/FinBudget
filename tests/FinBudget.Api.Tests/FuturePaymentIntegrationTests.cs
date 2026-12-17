@@ -84,7 +84,6 @@ public class FuturePaymentIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -116,7 +115,6 @@ public class FuturePaymentIntegrationTests
         var futurePaymentId =
             createdJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -393,7 +391,7 @@ public class FuturePaymentIntegrationTests
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
-        // Simulate a legacy paid row that predates its audit trail.
+        // Geçmiş kaydı tutulmadan önce ödenmiş bir kaydı canlandırıyoruz.
         await using var connection = await PaymentTestDatabase.OpenAsync(factory);
         await using var seed = new NpgsqlCommand(
             "UPDATE public.future_payments SET status = 'paid' WHERE id = @id", connection);

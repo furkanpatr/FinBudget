@@ -1,3 +1,4 @@
+using FinBudget.Api.Services;
 using Npgsql;
 using FinBudget.Api.Models;
 using System.Security.Claims;
@@ -31,13 +32,16 @@ public static class BudgetLimitEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = Installments.Schedule + """
                     SELECT
                         id,
                         user_id,
                         category_id,
                         amount,
-                        period
+                        period,
+                        COALESCE((SELECT sum(s.amount) FROM spending s
+                            WHERE s.category_id=budget_limits.category_id
+                              AND s.date>=period AND s.date<period + INTERVAL '1 month'),0)
                     FROM budget_limits
                     WHERE user_id = @userId
                     ORDER BY period DESC, id DESC;
@@ -60,7 +64,8 @@ public static class BudgetLimitEndpoints
                         reader.GetInt32(1),
                         reader.GetInt32(2),
                         reader.GetDecimal(3),
-                        DateOnly.FromDateTime(reader.GetDateTime(4))
+                        DateOnly.FromDateTime(reader.GetDateTime(4)),
+                        reader.GetDecimal(5)
                     ));
                 }
 

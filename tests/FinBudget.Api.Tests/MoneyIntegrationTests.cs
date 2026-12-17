@@ -48,7 +48,7 @@ public class MoneyIntegrationTests
         ownerCommand.Parameters.AddWithValue("id", seedId);
         var userId = Assert.IsType<int>(await ownerCommand.ExecuteScalarAsync());
 
-        // A decimal literal in C# would already have lost these trailing digits.
+        // C# decimal sabiti kullanılsa son basamaklar istek gönderilmeden kaybolurdu.
         var original = await ReadRowsAsync(connection, table, userId);
         var raw = JsonSerializer.Serialize(CreateRequest(resource, 42.37m, firstPeriod.AddMonths(20)),
             JsonSerializerOptions.Web).Replace("42.37", "42.370000000000000000000000000001");
@@ -60,7 +60,7 @@ public class MoneyIntegrationTests
         for (var index = 0; index < cases.Length; index++)
         {
             var (amount, valid) = cases[index];
-            // Each budget POST has a free month and each PUT can move the seed to another free month.
+            // Bütçe sınırları çakışmasın diye her işlem için boş bir ay seçiyoruz.
             var postDate = firstPeriod.AddMonths(2 * index + 1);
             var putDate = postDate.AddMonths(1);
             var beforePost = await ReadRowsAsync(connection, table, userId);

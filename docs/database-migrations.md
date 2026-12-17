@@ -1,0 +1,41 @@
+# Veritabanı güncellemeleri
+
+DbUp, [SQL dosyalarını](../Database/Migrations) sırayla çalıştırır. Daha önce uyguladığı dosyaları tekrar çalıştırmaz. İlk üç dosya tabloları, başlangıç verilerini ve düzenli ödeme gününü hazırlar.
+
+- **004** öncesinde [gelir kontrol sorgusunu](../tools/check-income-amounts.sql) çalıştırın. Geçersiz tutar varsa güncelleme bu kayıtları değiştirmeden durur. Önceki adımlar geri alınmaz. Kayıtları veri sahibiyle inceleyin. Daha önce yuvarlanmış tutarların ilk değeri kayıttan bulunamaz.
+- **005** ödeme geçmişinde aramayı hızlandıran bir indeks ekler. Kilit almak için en fazla beş saniye bekler. İndeks oluşturulurken geçmişe kayıt eklemek bekleyebilir. Bu işlemleri bakım saatinde yapın.
+
+- **006** [belge aktarımı](expense-imports.md) için `expense_imports` tablosunu oluşturur. Eski giderleri değiştirmez. Geçişten sonra [yetkileri](database-roles.md) yeniden uygulayın.
+
+- **007** `payment_expenses` tablosunu oluşturur. 006 ile kaydedilmiş ve gideri hâlâ mevcut olan ödeme bağlantılarını taşır. Bağlantısı bilinmeyen eski ödemeler için yeni gider üretmez. Güncellemeden önce eski yazıcıları durdurun. API’yi başlatmadan önce [yetkileri uygulayıp doğrulayın](database-roles.md).
+
+- **008** hesap ve kart adlarını, isteğe bağlı gelir ve gider bağlantılarını ve taksit sayısını ekler. Önceki giderler tek çekim kalır. Eski kayıtlara otomatik hesap veya kart atanmaz. Geçişten sonra [yetkileri uygulayıp doğrulayın](database-roles.md). Taksitli kayıtlar varken eski sürüm raporları tutarın tamamını ilk ayda gösterir.
+
+Eski API sürümüne dönerseniz tutar kontrolünü ve indeksi koruyun. Ödeme geçmişini korumayan sürümlerde PUT ve DELETE işlemlerini önceden kısıtlayın.
+
+Ana veritabanında güncelleme için `FINBUDGET_ALLOW_MAIN_DB=YES` gerekir. Compose içindeki veritabanına bağlanırken ayrıca `FINBUDGET_ALLOW_DOCKER_DB=YES` gerekir.
+
+## Eski sürümlerle uyumluluk
+
+Projenin adı `612e180` sürümünde değişti. İlk üç SQL dosyasının içeriği aynı kaldı. Kaynak adlarında `PersonalFinanceTracker.Migrations.` yerine `FinBudget.Migrations.` kullanılıyor.
+
+DbUp, `public.schemaversions` tablosunda betik adlarını tutar. İçerik özeti saklamaz. **Uygulanmış betikleri yeniden adlandırmayın veya değiştirmeyin.** Yeni değişiklikler için sıradaki numarayla yeni dosya ekleyin.
+
+Geçiş aracı kayıtları uygulama sırasıyla okur. Başta eski adlar, ardından yeni adlar gelebilir. Eksik, yinelenen, tanınmayan veya yeni addan eski ada dönen kayıtlar işlemi durdurur. Geçmişteki adlar korunur. Her betik ayrı bir işlemde çalışır.
+
+Araç geçiş günlüğü olmayan dolu şemaları reddeder. Temel tabloları, birincil anahtarları, düzenli ödeme indeksinin sütun sırasını ve koşulunu, ayrıca 003 ile eklenen gün alanını denetler. Bu kontrol tüm şemayı kapsamaz. Özel indeksler aynı sonucu verse bile inceleme gerektirebilir.
+
+Denetim ve güncelleme boyunca PostgreSQL oturum kilidi tutulur. Kilidi tanımayan eski araçları aynı anda çalıştırmayın.
+
+## Geçiş testleri
+
+Yalnızca bu testlere ayrılmış geçici bir PostgreSQL sunucusu kullanın. `FINBUDGET_TEST_CONNECTION` yerel sunucudaki `finbudget_automated_test` veritabanını göstermeli. Bu özel test için veritabanı oluşturabilen bir yönetici hesabı gerekir. API hesabına bu yetkiyi vermeyin.
+
+```powershell
+$env:FINBUDGET_MIGRATION_FIXTURES = "YES"
+dotnet run --project tools/FinBudget.Migrations.Tests/FinBudget.Migrations.Tests.csproj
+```
+
+Araç her senaryo için ayrı bir veritabanı oluşturur. Bağlantıda adı geçen veritabanını değiştirmez. Oluşturduğu veritabanlarını silmez. Bağlantıların birikmemesi için havuz kapalıdır.
+
+Testler boş kurulumu, ikinci çalıştırmayı, eski 002 ve 003 kayıtlarını, örnek verilerin korunmasını ve 004 öncesi geçersiz gelirleri kapsar. Ayrıca hatalı betiklerin geri alınması, tutarsız geçmiş, yanlış indeks ve eşzamanlı geçiş denemeleri sınanır.

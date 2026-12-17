@@ -16,8 +16,8 @@ DECLARE
     privilege text;
     permitted boolean;
     application_tables constant text[] := ARRAY[
-        'budget_limits', 'categories', 'expenses', 'future_payment_history', 'future_payments',
-        'income_categories', 'incomes', 'payment_methods', 'recurring_payments', 'users'
+        'budget_limits', 'categories', 'expenses', 'expense_imports', 'payment_expenses', 'future_payment_history', 'future_payments',
+        'income_categories', 'incomes', 'payment_methods', 'recurring_payments', 'users', 'accounts', 'cards'
     ];
 BEGIN
     IF current_database() NOT IN ('finbudget', 'finbudget_automated_test') THEN
@@ -125,8 +125,10 @@ BEGIN
             permitted := CASE
                 WHEN relation.relname IN ('categories', 'payment_methods', 'income_categories')
                     THEN privilege = 'SELECT'
-                WHEN relation.relname IN ('users', 'future_payment_history')
+                WHEN relation.relname IN ('users', 'future_payment_history', 'expense_imports', 'payment_expenses')
                     THEN privilege IN ('SELECT', 'INSERT')
+                WHEN relation.relname IN ('accounts','cards')
+                    THEN privilege IN ('SELECT', 'INSERT', 'UPDATE')
                 WHEN relation.relname = ANY(application_tables)
                     THEN privilege IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
                 ELSE false

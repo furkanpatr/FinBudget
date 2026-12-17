@@ -112,8 +112,7 @@ public class RecurringPaymentIntegrationTests
         var created = await createResponse.Content.ReadFromJsonAsync<JsonElement>();
         var recurringId = created.GetProperty("id").GetInt32();
 
-        // Seed a conflicting occurrence without processing the parent first.
-        // Its deliberately different values make accidental overwrites observable.
+        // Mevcut ödemenin üzerine yazılıp yazılmadığını görebilmek için farklı değerler kullanıyoruz.
         var postponedDate = dueDate.AddDays(4);
         await using var connection = await PaymentTestDatabase.OpenAsync(factory);
         await using var seedCommand = new NpgsqlCommand("""
@@ -146,8 +145,7 @@ public class RecurringPaymentIntegrationTests
             processJson.GetProperty("createdCount").GetInt32()
         );
 
-        // Advancing the still-active parent proves it was selected as due,
-        // rather than merely returning zero for an empty due list.
+        // Tarihin ilerlemesi, vadesi gelen planın gerçekten işlendiğini gösterir.
         var parentResponse = await client.GetAsync("/api/recurring-payments");
         Assert.Equal(HttpStatusCode.OK, parentResponse.StatusCode);
         var parents = await parentResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -264,7 +262,6 @@ public class RecurringPaymentIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -299,7 +296,6 @@ public class RecurringPaymentIntegrationTests
         var recurringPaymentId =
             createJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -324,7 +320,6 @@ public class RecurringPaymentIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -359,7 +354,6 @@ public class RecurringPaymentIntegrationTests
         var recurringPaymentId =
             createJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 

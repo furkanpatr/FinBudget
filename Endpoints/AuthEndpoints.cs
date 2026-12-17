@@ -5,6 +5,7 @@ using FinBudget.Api.Models;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using System.Net.Mail;
 
 namespace FinBudget.Api.Endpoints;
 
@@ -24,7 +25,7 @@ public static class AuthEndpoints
             {
                 return Results.BadRequest(new
                 {
-                    message = "Ad, soyad, email ve şifre alanları boş olamaz"
+                    message = "Ad, soyad, e-posta ve şifre alanlarını doldurun."
                 });
             }
 
@@ -36,13 +37,20 @@ public static class AuthEndpoints
                 });
             }
 
-            if (!request.Email.Contains("@"))
+            var address = request.Email.Trim();
+            var name = request.Name.Trim();
+            var surname = request.Surname.Trim();
+            var phone = request.Phone?.Trim();
+            if (name.Length > 100 || surname.Length > 100 || phone?.Length > 100 ||
+                name.Any(char.IsControl) || surname.Any(char.IsControl) || phone?.Any(char.IsControl) == true)
             {
-                return Results.BadRequest(new
-                {
-                    message = "Geçerli bir email adresi giriniz"
-                });
+                return Results.BadRequest(new { message = "Ad, soyad ve telefon en fazla 100 karakter olmalıdır. Kontrol karakteri kullanmayın." });
             }
+            if (address.Length > 100 || address.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) ||
+                !MailAddress.TryCreate(address, out var parsed) || parsed.Address != address ||
+                parsed.User.StartsWith('.') || parsed.User.EndsWith('.') || address.Contains("..") ||
+                parsed.Host.Split('.').Any(part => part.Length == 0 || part.StartsWith('-') || part.EndsWith('-')))
+                return Results.BadRequest(new { message = "En fazla 100 karakterli geçerli bir e-posta adresi girin." });
 
             try
             {
@@ -55,9 +63,10 @@ public static class AuthEndpoints
                 await connection.OpenAsync();
 
                 var checkEmailSql = """
-                    SELECT COUNT(*)
-                    FROM users
-                    WHERE email = @email;
+                    SELECT EXISTS (
+                        SELECT 1 FROM users
+                        WHERE lower(btrim(email) COLLATE "C") = lower(@email COLLATE "C")
+                    );
                     """;
 
                 await using var checkEmailCommand =
@@ -65,19 +74,14 @@ public static class AuthEndpoints
 
                 checkEmailCommand.Parameters.AddWithValue(
                     "email",
-                    request.Email
+                    address
                 );
 
-                var emailCount =
-                    Convert.ToInt32(
-                        await checkEmailCommand.ExecuteScalarAsync()
-                    );
-
-                if (emailCount > 0)
+                if (await checkEmailCommand.ExecuteScalarAsync() is true)
                 {
                     return Results.BadRequest(new
                     {
-                        message = "Bu email adresi zaten kayıtlı"
+                        message = "Bu e-posta adresi zaten kayıtlı. Giriş yapabilirsiniz."
                     });
                 }
 
@@ -94,7 +98,7 @@ public static class AuthEndpoints
                     INSERT INTO users
                         (name, surname, phone, email, password_hash)
                     VALUES
-                        (@name, @surname, @phone, @email, @passwordHash)
+                        (@name, @surname, @phone, lower(@email COLLATE "C"), @passwordHash)
                     RETURNING id;
                     """;
 
@@ -103,22 +107,20 @@ public static class AuthEndpoints
 
                 insertUserCommand.Parameters.AddWithValue(
                     "name",
-                    request.Name
+                    name
                 );
 
                 insertUserCommand.Parameters.AddWithValue(
                     "surname",
-                    request.Surname
+                    surname
                 );
 
-                insertUserCommand.Parameters.AddWithValue(
-                    "phone",
-                    (object?)request.Phone ?? DBNull.Value
-                );
+                insertUserCommand.Parameters.AddWithValue("phone", NpgsqlTypes.NpgsqlDbType.Text,
+                    string.IsNullOrEmpty(phone) ? DBNull.Value : phone);
 
                 insertUserCommand.Parameters.AddWithValue(
                     "email",
-                    request.Email
+                    address
                 );
 
                 insertUserCommand.Parameters.AddWithValue(
@@ -144,7 +146,7 @@ public static class AuthEndpoints
             {
                 return Results.BadRequest(new
                 {
-                    message = "Bu email adresi zaten kayıtlı"
+                    message = "Bu e-posta adresi zaten kayıtlı. Giriş yapabilirsiniz."
                 });
             }
             catch (Exception ex)
@@ -172,9 +174,11 @@ public static class AuthEndpoints
             {
                 return Results.BadRequest(new
                 {
-                    message = "Email ve şifre alanları boş olamaz"
+                    message = "E-posta ve şifre alanlarını doldurun."
                 });
             }
+
+            if (request.Email.Contains('\0')) return Results.Unauthorized();
 
             try
             {
@@ -186,13 +190,16 @@ public static class AuthEndpoints
 
                 await connection.OpenAsync();
 
+                // Eski kayıtlarda yazımı farklı iki adres varsa yalnızca tam eşleşme kabul edilir.
                 var sql = """
                     SELECT
                         id,
                         email,
                         password_hash
                     FROM users
-                    WHERE email = @email;
+                    WHERE email = @email OR lower(btrim(email) COLLATE "C") = lower(@trimmed COLLATE "C")
+                    ORDER BY (email = @email) DESC
+                    LIMIT 2;
                     """;
 
                 await using var command =
@@ -202,6 +209,7 @@ public static class AuthEndpoints
                     "email",
                     request.Email
                 );
+                command.Parameters.AddWithValue("trimmed", request.Email.Trim());
 
                 await using var reader =
                     await command.ExecuteReaderAsync();
@@ -219,6 +227,9 @@ public static class AuthEndpoints
 
                 var passwordHash =
                     reader.GetString(2);
+
+                if (email != request.Email && await reader.ReadAsync())
+                    return Results.Unauthorized();
 
                 var passwordHasher =
                     new PasswordHasher<object>();

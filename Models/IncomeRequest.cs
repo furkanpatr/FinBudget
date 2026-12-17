@@ -5,5 +5,7 @@ public record IncomeRequest(
     [property: System.Text.Json.Serialization.JsonConverter(typeof(Helpers.MoneyJsonConverter))]
     decimal Amount,
     DateOnly Date,
-    string? Description
+    string? Description,
+    int? AccountId = null,
+    bool ClearSource = false
 );

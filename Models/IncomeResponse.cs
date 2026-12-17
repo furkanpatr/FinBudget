@@ -6,5 +6,6 @@ public record IncomeResponse(
     int IncomeCategoryId,
     decimal Amount,
     DateOnly Date,
-    string? Description
+    string? Description,
+    int? AccountId = null, string? AccountName = null
 );

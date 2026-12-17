@@ -26,8 +26,7 @@ if (baseline.Host is not ("127.0.0.1" or "localhost") ||
     baseline.Database != "finbudget_automated_test")
     throw new InvalidOperationException("Fixture target must be the dedicated local test server.");
 
-// Every fixture uses a distinct database. Idle per-database pools would
-// otherwise retain server connections until the entire harness exits.
+// Her senaryo ayrı veritabanı kullanır. Boşta kalan bağlantıların sunucuda birikmesini önlüyoruz.
 baseline.Pooling = false;
 var allScripts = MigrationRunner.LoadScripts();
 var scripts = allScripts.Take(3).ToArray();
@@ -39,7 +38,7 @@ Assert(scripts.Select(s => s.Name).SequenceEqual(new[]
 var expectedCurrent = allScripts.Select(s => s.Name).ToArray();
 var expectedLegacy = new[] { legacyPrefix + initial, legacyPrefix + seed, legacyPrefix + schedule };
 
-// 1. Empty database, then a no-op rerun.
+// Boş kurulum ve değişiklik yapmadan ikinci çalıştırma.
 var empty = NewDatabase();
 ExpectApplied(MigrationRunner.Run(empty), allScripts.Count);
 AssertJournal(empty, expectedCurrent);
@@ -53,18 +52,44 @@ Assert((bool)Scalar(empty, """
           AND pg_get_indexdef(indexrelid, 1, true) = 'future_payment_id'
     )
     """)!, "Payment history lookup index");
+Assert((bool)Scalar(empty, """
+    SELECT to_regclass('public.accounts') IS NOT NULL AND to_regclass('public.cards') IS NOT NULL
+    """)!, "Payment sources");
 var emptyJournal = JournalSnapshot(empty);
 ExpectApplied(MigrationRunner.Run(empty), 0);
 Assert(JournalSnapshot(empty) == emptyJournal, "Empty upgrade rerun changed journal");
 Console.WriteLine("PASS empty -> current, repeat");
 
-// 2. Exact post-rename 002 state with non-zero user data.
+var beforeLinks = NewDatabase();
+ExpectApplied(MigrationRunner.Run(beforeLinks, allScripts.Take(6).ToArray()), 6);
+InsertSyntheticData(beforeLinks, scheduleExists: true);
+Execute(beforeLinks, """
+    UPDATE public.future_payments SET status='paid', amount=17.25, planned_date='2026-02-02' WHERE id=1;
+    INSERT INTO public.expense_imports(user_id,document_hash,row_number,expense_id,future_payment_id)
+    VALUES(1,decode(repeat('ab',32),'hex'),1,1,1),
+          (1,decode(repeat('ab',32),'hex'),2,2,NULL);
+    """);
+var beforeLinkData = DataSnapshot(beforeLinks);
+ExpectApplied(MigrationRunner.Run(beforeLinks), allScripts.Count - 6);
+Assert((bool)Scalar(beforeLinks, """
+    SELECT count(*)=1 AND bool_and(future_payment_id=1 AND expense_id=1)
+    FROM public.payment_expenses
+    """)!, "Only explicit payment links should migrate");
+Assert(DataSnapshot(beforeLinks) == beforeLinkData, "Payment links changed historical data");
+ExpectApplied(MigrationRunner.Run(beforeLinks), 0);
+Assert((bool)Scalar(beforeLinks, """
+    SELECT NOT EXISTS (SELECT FROM expenses WHERE account_id IS NOT NULL OR card_id IS NOT NULL OR installment_count<>1)
+      AND NOT EXISTS (SELECT FROM incomes WHERE account_id IS NOT NULL)
+    """)!, "Old rows must not be assigned to a payment source");
+Console.WriteLine("PASS payment links from 006");
+
+// Yeni adlarla 002 sürümüne kadar uygulanmış, veri içeren kurulum.
 UpgradeFixture(currentPrefix, "current002", currentPrefix + schedule);
 
-// 3. Legacy 002 state; only 003 under its current name may be added.
+// Eski 002 kaydından sonra yalnızca 003 yeni adıyla eklenmeli.
 UpgradeFixture(legacyPrefix, "legacy002", currentPrefix + schedule);
 
-// 4. Fully upgraded pre-rename state; all three legacy rows remain byte-for-byte.
+// Eski üç kayıt aynen korunmalı.
 var legacy = NewDatabase();
 ExpectApplied(OldStyleEngine(legacy, legacyPrefix, 3).PerformUpgrade(), 3);
 InsertSyntheticData(legacy, scheduleExists: true);
@@ -112,8 +137,7 @@ Assert(JournalSnapshot(invalidIncome) == invalidJournal && DataSnapshot(invalidI
     "Failed income preflight changed the journal or historical data");
 Console.WriteLine("PASS income constraint and historical data protection");
 
-// 5. DbUp's per-script transaction rolls back DDL and DML AND leaves no
-// successful journal row when a later statement in that script fails.
+// Betik hata verirse hem şema hem veri değişiklikleri geri alınmalı ve başarı kaydı oluşmamalı.
 var rollback = NewDatabase();
 ExpectApplied(MigrationRunner.Run(rollback, scripts), 3);
 InsertSyntheticData(rollback, scheduleExists: true);
@@ -132,8 +156,7 @@ Assert(JournalSnapshot(rollback) == beforeRollbackJournal, "Failed script change
 ExpectApplied(MigrationRunner.Run(rollback, scripts), 0);
 Console.WriteLine("PASS per-script DDL, DML and journal rollback");
 
-// 6. Fail closed for unjournaled schema, unknown/duplicate/mixed history,
-// and a schema with 003 applied outside its journal.
+// Eksik, karışık veya yinelenen geçmiş ile kayıtsız şema değişikliklerini reddet.
 var unjournaled = NewDatabase();
 Execute(unjournaled, scripts[0].Contents);
 ExpectRejected(unjournaled);
@@ -159,7 +182,7 @@ var drift = NewDatabase();
 ExpectApplied(OldStyleEngine(drift, legacyPrefix, 2).PerformUpgrade(), 2);
 Execute(drift, scripts[2].Contents);
 ExpectRejectedUnchanged(drift);
-// A unique index with the expected name can still enforce the wrong key.
+// Aynı adlı benzersiz indeks yanlış sütunları kullanıyor olabilir.
 foreach (var (original, replacement) in new[]
 {
     ("(recurring_payment_id, original_due_date)", "(recurring_payment_id, planned_date)"),
@@ -176,7 +199,7 @@ foreach (var (original, replacement) in new[]
 }
 Console.WriteLine("PASS unknown, duplicate, reverse-mixed and unjournaled/drift rejection");
 
-// 7. A second runner refuses to proceed while the DB-scoped lock is held.
+// Kilit bırakılana kadar ikinci geçiş başlamamalı.
 var locked = NewDatabase();
 using (var lockOwner = new NpgsqlConnection(locked))
 {
@@ -198,8 +221,7 @@ return;
 
 string NewDatabase()
 {
-    // Never operate on the database named in the caller's connection string.
-    // New databases contain no existing user data and are never dropped here.
+    // Bağlantıda belirtilen veritabanına dokunmuyoruz. Test veritabanları ayrıca oluşturulur ve silinmez.
     var name = $"finbudget_f23_{Guid.NewGuid():N}";
     var admin = new NpgsqlConnectionStringBuilder(baseline.ConnectionString) { Database = "postgres" };
     using var connection = new NpgsqlConnection(admin.ConnectionString);
@@ -284,8 +306,8 @@ static void InsertSyntheticData(string connection, bool scheduleExists)
 static string DataSnapshot(string connection) => (string)Scalar(connection, """
     SELECT jsonb_build_object(
         'users', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.users t),
-        'expenses', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.expenses t),
-        'incomes', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.incomes t),
+        'expenses', (SELECT jsonb_agg(to_jsonb(t) - 'account_id' - 'card_id' - 'installment_count' ORDER BY id) FROM public.expenses t),
+        'incomes', (SELECT jsonb_agg(to_jsonb(t) - 'account_id' ORDER BY id) FROM public.incomes t),
         'budget_limits', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.budget_limits t),
         'recurring_payments', (SELECT jsonb_agg(to_jsonb(t) - 'schedule_day' ORDER BY id) FROM public.recurring_payments t),
         'future_payments', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.future_payments t),
@@ -338,7 +360,6 @@ void ExpectRejected(string connection)
         exception.Message.StartsWith("Public schema does not ", StringComparison.Ordinal) ||
         exception.Message.StartsWith("Another migration runner ", StringComparison.Ordinal))
     {
-        // The runner rejected the fixture before calling PerformUpgrade.
     }
 }
 

@@ -8,5 +8,6 @@ public record FuturePaymentResponse(
     DateOnly PlannedDate,
     string Status,
     string? ImportanceLevel,
-    int PaymentMethodId
+    int PaymentMethodId,
+    int? ExpenseId = null
 );

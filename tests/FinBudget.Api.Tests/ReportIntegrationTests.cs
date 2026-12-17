@@ -418,7 +418,6 @@ public class ReportIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -445,7 +444,6 @@ public class ReportIntegrationTests
             createResponse.StatusCode
         );
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 

@@ -15,8 +15,7 @@ internal static class PaymentTestDatabase
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("The test factory has no database connection.");
 
-        // This is an already-resolved factory connection, so validate it as an
-        // explicit target. Never fall back to User Secrets for direct test SQL.
+        // Doğrudan SQL sorguları yalnızca test sunucusunun doğruladığı bağlantıyı kullanmalı.
         return new NpgsqlConnectionStringBuilder(
             TestDatabaseConnection.Resolve(connectionString, () => null));
     }
@@ -42,8 +41,7 @@ internal static class PaymentTestDatabase
     internal static async Task<bool> WaitForPaymentLockWaitersAsync(
         NpgsqlConnection observer, int blockerPid, int expectedCount)
     {
-        // PostgreSQL can queue the second row waiter behind the first, so follow
-        // each waiter's blocking chain back to the transaction holding the row.
+        // İkinci istek ilkinin arkasında bekleyebilir. Bu yüzden kilit zincirini ilk işleme kadar izliyoruz.
         await using var command = new NpgsqlCommand("""
             WITH RECURSIVE blocking_chain(waiter_pid, blocker_pid) AS (
                 SELECT activity.pid, blocker.pid

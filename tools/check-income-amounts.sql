@@ -1,5 +1,4 @@
--- F01 preflight for an explicitly selected database. Returns aggregate counts only.
--- NUMERIC(10,2) cannot reveal which stored amounts have already been rounded.
+-- Yalnızca kayıt sayıları döner. Daha önce yuvarlanmış tutarların ilk değeri belirlenemez.
 SELECT count(*) AS total_rows,
        count(*) FILTER (WHERE amount = 0) AS zero_rows,
        count(*) FILTER (WHERE amount < 0) AS negative_rows,

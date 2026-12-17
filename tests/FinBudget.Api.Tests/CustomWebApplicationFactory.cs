@@ -11,7 +11,7 @@ public class CustomWebApplicationFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // Each test host owns its keys and never touches the developer's key ring.
+        // Testler geliştiricinin kayıtlı anahtarlarını kullanmamalı.
         builder.ConfigureServices(services =>
             services.AddDataProtection().UseEphemeralDataProtectionProvider());
 

@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
--- Test only. Use false predicates so even a broken grant policy changes no rows.
+-- Yalnızca test içindir. Yetkiler hatalı olsa bile koşullar hiçbir satırı değiştirmez.
 BEGIN;
 SET LOCAL search_path = pg_catalog;
 DO $test$

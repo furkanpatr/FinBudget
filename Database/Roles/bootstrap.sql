@@ -1,4 +1,4 @@
--- One-time installation on a dedicated cluster. Never run from DbUp.
+-- Yalnızca FinBudget’a ayrılmış sunucuda bir kez çalıştırın. DbUp ile çalıştırmayın.
 \set ON_ERROR_STOP on
 \set VERBOSITY terse
 \set runtime_password ''
@@ -42,7 +42,7 @@ BEGIN
         IF NOT existing OR item.relowner <> current_user::regrole OR
            NOT ((item.relkind = 'r' AND item.relname IN
                 ('users','categories','payment_methods','income_categories','expenses','incomes',
-                 'budget_limits','recurring_payments','future_payments','future_payment_history','schemaversions'))
+                 'budget_limits','recurring_payments','future_payments','future_payment_history','expense_imports', 'payment_expenses','accounts','cards','schemaversions'))
                 OR (item.relkind = 'S' AND EXISTS (
                     SELECT FROM pg_depend d JOIN pg_class s ON s.oid = d.objid
                     JOIN pg_class t ON t.oid = d.refobjid
@@ -56,7 +56,7 @@ BEGIN
 END
 $guard$;
 
--- Bind secrets as parameters so psql does not interpolate them into query text.
+-- Parolaları sorgu metnine yazmamak için parametre olarak gönderiyoruz.
 CREATE FUNCTION pg_temp.install_logins(runtime_secret text, migrator_secret text, admin_secret text)
 RETURNS void LANGUAGE plpgsql AS $roles$
 BEGIN
@@ -80,11 +80,11 @@ ALTER SCHEMA public OWNER TO finbudget_migrator;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO finbudget_runtime;
 
--- Transfer only the checked tables in this database. Owned sequences follow.
+-- Sahiplik yalnızca denetlenen tablolara ve bunlara bağlı dizilere aktarılır.
 SELECT format('ALTER TABLE public.%I OWNER TO finbudget_migrator', relname)
 FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
 \gexec
 
--- New objects require an explicit grant in grants.sql.
+-- Yeni nesneler için grants.sql içinde ayrıca yetki verilmeli.
 ALTER DEFAULT PRIVILEGES FOR ROLE finbudget_migrator REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 COMMIT;

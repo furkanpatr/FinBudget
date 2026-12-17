@@ -3,8 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace FinBudget.Api.Helpers;
 
-// Applied only to request amounts. A decimal parser can round a long JSON
-// mantissa to a valid cent value before the endpoint can inspect it.
+// Dönüşüm sırasında yuvarlanabilecek basamakları özgün JSON değerinden kontrol ediyoruz.
 internal sealed class MoneyJsonConverter : JsonConverter<decimal>
 {
     public override decimal Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
@@ -18,8 +17,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<decimal>
         if (exponent >= 0)
             mantissa = mantissa[..exponent];
 
-        // NUMERIC(10,2) has at most ten significant digits. Ignore zeros
-        // outside the first and last nonzero digits, including in 1.230.
+        // NUMERIC(10,2) en fazla 10 anlamlı basamak tutar. 1.230 örneğindeki son sıfırı saymıyoruz.
         var digits = 0;
         var significant = 0;
         foreach (var c in mantissa)

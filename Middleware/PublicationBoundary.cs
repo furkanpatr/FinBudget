@@ -26,7 +26,7 @@ public sealed class PublicationBoundary
         if (!publish)
             return null;
 
-        // The ASP.NET Core startup filter can otherwise process headers before this middleware.
+        // ASP.NET Core aksi halde yönlendirme başlıklarını bu kontrolden önce işleyebilir.
         if (string.Equals(configuration["ForwardedHeaders_Enabled"], "true", StringComparison.OrdinalIgnoreCase)
             || string.Equals(configuration["ASPNETCORE_FORWARDEDHEADERS_ENABLED"], "true", StringComparison.OrdinalIgnoreCase)
             || string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED"),

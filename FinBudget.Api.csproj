@@ -10,7 +10,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.11" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
-    <!-- Override the vulnerable transitive version from Microsoft.IdentityModel.Tokens. -->
+    <!-- Microsoft.IdentityModel.Tokens ile gelen eski sürümdeki güvenlik açığını giderir. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
 

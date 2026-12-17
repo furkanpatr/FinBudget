@@ -1,3 +1,4 @@
+using FinBudget.Api.Services;
 using Npgsql;
 using System.Security.Claims;
 using FinBudget.Api.Models;
@@ -29,15 +30,16 @@ public static class ReportEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = Installments.Schedule + """
                     SELECT
                         COALESCE(SUM(amount), 0),
                         COUNT(*),
                         COALESCE(AVG(amount), 0),
                         COALESCE(MAX(amount), 0),
                         COALESCE(MIN(amount), 0)
-                    FROM expenses
-                    WHERE user_id = @userId;
+                    FROM spending AS expenses
+                    WHERE user_id = @userId
+                      AND (installment_count=1 OR date < date_trunc('month', CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul') + INTERVAL '1 month');
                     """;
 
                 await using var command =
@@ -138,16 +140,17 @@ public static class ReportEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = Installments.Schedule + """
                     SELECT
                         categories.name,
                         COALESCE(SUM(expenses.amount), 0),
                         COUNT(expenses.id),
                         COALESCE(AVG(expenses.amount), 0)
-                    FROM expenses
+                    FROM spending AS expenses
                     JOIN categories
                         ON expenses.category_id = categories.id
                     WHERE expenses.user_id = @userId
+                      AND (installment_count=1 OR date < date_trunc('month', CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul') + INTERVAL '1 month')
                     GROUP BY categories.name
                     ORDER BY SUM(expenses.amount) DESC;
                     """;
@@ -211,7 +214,7 @@ public static class ReportEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = Installments.Schedule + """
                     SELECT
                         COALESCE(
                             SUM(amount) FILTER (
@@ -227,7 +230,7 @@ public static class ReportEndpoints
                             ),
                             0
                         )
-                    FROM expenses
+                    FROM spending AS expenses
                     WHERE user_id = @userId;
                     """;
 
@@ -371,7 +374,7 @@ public static class ReportEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = Installments.Schedule + """
                     SELECT
                         COALESCE(
                             SUM(amount) FILTER (
@@ -387,7 +390,7 @@ public static class ReportEndpoints
                             ),
                             0
                         )
-                    FROM expenses
+                    FROM spending AS expenses
                     WHERE user_id = @userId;
                     """;
 
@@ -472,14 +475,14 @@ public static class ReportEndpoints
 
                 await connection.OpenAsync();
 
-                var sql = """
+                var sql = Installments.Schedule + """
                     SELECT
                         COALESCE(SUM(amount), 0),
                         COUNT(*),
                         COALESCE(AVG(amount), 0),
                         COALESCE(MAX(amount), 0),
                         COALESCE(MIN(amount), 0)
-                    FROM expenses
+                    FROM spending AS expenses
                     WHERE user_id = @userId
                         AND date BETWEEN @startDate AND @endDate;
                     """;
@@ -549,16 +552,18 @@ public static class ReportEndpoints
 
                 await connection.OpenAsync();
 
+                // Geç yüklenen ekstrelerde ödeme tarihini esas al. Eski kayıtlarda geçmiş tarihi korunur.
                 var historySql = """
-                    SELECT
-                        action,
-                        old_planned_date,
-                        importance_level,
-                        created_at
-                    FROM future_payment_history
-                    WHERE user_id = @userId
-                    AND created_at >= CURRENT_TIMESTAMP - INTERVAL '90 days'
-                    ORDER BY created_at DESC;
+                    SELECT h.action, h.old_planned_date, h.importance_level,
+                           COALESCE(e.date, (h.created_at AT TIME ZONE 'Europe/Istanbul')::date)
+                    FROM future_payment_history h
+                    LEFT JOIN payment_expenses pe ON h.action='paid' AND pe.future_payment_id=h.future_payment_id
+                    LEFT JOIN expenses e ON e.id=pe.expense_id AND e.user_id=h.user_id
+                    WHERE h.user_id=@userId
+                      AND COALESCE(e.date, (h.created_at AT TIME ZONE 'Europe/Istanbul')::date)
+                          BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date - 89
+                              AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date
+                    ORDER BY h.created_at DESC;
                     """;
 
                 await using var historyCommand =
@@ -582,7 +587,7 @@ public static class ReportEndpoints
                         var action = reader.GetString(0);
                         var oldPlannedDate = reader.GetFieldValue<DateOnly>(1);
                         var importanceLevel = reader.GetString(2);
-                        var createdAt = reader.GetDateTime(3);
+                        var paymentDate = reader.GetFieldValue<DateOnly>(3);
 
                         if (action == "postponed")
                         {
@@ -598,7 +603,7 @@ public static class ReportEndpoints
                         }
                         else if (action == "paid")
                         {
-                            if (DateOnly.FromDateTime(createdAt) <= oldPlannedDate)
+                            if (paymentDate <= oldPlannedDate)
                             {
                                 onTimePayments++;
 
@@ -632,7 +637,7 @@ public static class ReportEndpoints
                     FROM future_payments
                     WHERE user_id = @userId
                     AND status = 'pending'
-                    AND planned_date < CURRENT_DATE;
+                    AND planned_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date;
                     """;
 
                 await using var overdueCommand =

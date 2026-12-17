@@ -209,7 +209,6 @@ public class BudgetLimitIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -239,7 +238,6 @@ public class BudgetLimitIntegrationTests
         var budgetLimitId =
             createJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -272,7 +270,6 @@ public class BudgetLimitIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -296,7 +293,6 @@ public class BudgetLimitIntegrationTests
             createResponse.StatusCode
         );
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 

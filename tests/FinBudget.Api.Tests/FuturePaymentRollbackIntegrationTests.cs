@@ -9,8 +9,7 @@ using Npgsql;
 
 namespace FinBudget.Api.Tests;
 
-// The failure injection takes a short-lived table lock. Run it without other
-// test collections so that unrelated writes do not queue behind the lock.
+// Tablo kilidi diğer testlerin yazma işlemlerini bekleteceği için bu testleri ayrı çalıştırıyoruz.
 [CollectionDefinition("Future payment rollback", DisableParallelization = true)]
 public sealed class FuturePaymentRollbackCollection { }
 
@@ -28,7 +27,7 @@ public class FuturePaymentRollbackIntegrationTests
             builder.ConfigureAppConfiguration((_, configuration) =>
             {
                 var connection = PaymentTestDatabase.GetValidatedConnection(configuration.Build());
-                // Identify only this test's HTTP backend; use the same guarded database.
+                // Yalnızca bu teste ait HTTP isteğinin veritabanı oturumunu işaretliyoruz.
                 connection.ApplicationName = applicationName;
                 connection.CommandTimeout = 15;
                 configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -67,9 +66,7 @@ public class FuturePaymentRollbackIntegrationTests
         await using (var observer = await PaymentTestDatabase.OpenAsync(testFactory))
         await using (var transaction = await blocker.BeginTransactionAsync())
         {
-            // SHARE is compatible with the initial SELECT FOR UPDATE and the
-            // history insert's FK check, but not with UPDATE's RowExclusiveLock.
-            // No schema modification, trigger or data removal is necessary.
+            // SHARE kilidi satır seçimine ve geçmiş kaydına izin verir, UPDATE işlemini bekletir.
             await using var lockCommand = new NpgsqlCommand("""
                 SET LOCAL lock_timeout = '5s';
                 LOCK TABLE public.future_payments IN SHARE MODE;
@@ -80,7 +77,7 @@ public class FuturePaymentRollbackIntegrationTests
             cancelled = await CancelBlockedUpdateAsync(observer, applicationName, blocker.ProcessID);
             if (cancelled)
             {
-                // Keep the lock until the endpoint has responded to the error.
+                // Hata yanıtı gelene kadar kilidi bırakmıyoruz.
                 failedResponse = await request.WaitAsync(TimeSpan.FromSeconds(20));
             }
 
@@ -98,7 +95,7 @@ public class FuturePaymentRollbackIntegrationTests
         Assert.Equal(plannedDate.ToString("yyyy-MM-dd"), payment.GetProperty("plannedDate").GetString());
         Assert.Empty(await PaymentTestDatabase.ReadHistoryAsync(testFactory, id));
 
-        // The exact same action succeeds after the temporary blocker is gone.
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/expenses")).EnumerateArray());
         var retry = await SendActionAsync();
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         var retriedResponse = await client.GetAsync($"/api/future-payments/{id}");
@@ -117,9 +114,8 @@ public class FuturePaymentRollbackIntegrationTests
     private static async Task<bool> CancelBlockedUpdateAsync(
         NpgsqlConnection observer, string applicationName, int blockerPid)
     {
-        // Only cancel a backend belonging to this test's unique application,
-        // blocked by our own lock while executing UPDATE. Its granted history
-        // RowExclusiveLock proves it has already attempted the history write.
+        // Yalnızca bu testin kilidinde bekleyen UPDATE işlemini iptal ediyoruz.
+        // Geçmiş tablosundaki RowExclusiveLock, yazma adımına ulaşıldığını gösterir.
         await using var command = new NpgsqlCommand("""
             SELECT pg_cancel_backend(activity.pid)
             FROM pg_stat_activity activity

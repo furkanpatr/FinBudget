@@ -1,4 +1,4 @@
-# Merge with compose.yaml only for TLS staging. Local access remains the default.
+# HTTPS denemelerinde compose.yaml ile birlikte kullanın.
 services:
   api:
     ports: !reset []

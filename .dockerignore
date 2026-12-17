@@ -17,11 +17,11 @@ tests/
 *.suo
 .secrets/
 
-# Certificates and private keys
+# Sertifikalar ve özel anahtarlar
 **/*.pfx
 **/*.pem
 **/*.key
 **/*.p12
 
-# Local API test files
+# Yerel API testleri
 **/requests.http

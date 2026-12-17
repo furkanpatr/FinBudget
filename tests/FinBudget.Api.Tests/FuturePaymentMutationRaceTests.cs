@@ -99,7 +99,7 @@ public class FuturePaymentMutationRaceTests
                 expectedImportance), payment);
         }
 
-        // The user filter also finds history whose payment foreign key was cleared by DELETE.
+        // Kullanıcıya göre arama, silme sonrası ödeme bağlantısı kopan geçmişi de bulur.
         var history = await ReadUserHistoryAsync(observer, userId);
         if (deleted)
         {

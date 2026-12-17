@@ -10,7 +10,7 @@ $previousAllowDockerDb = $env:FINBUDGET_ALLOW_DOCKER_DB
 $deploymentSettings = @{}
 
 try {
-    # A developer may run tests in the same shell used for Compose.
+    # Aynı terminaldeki Compose ayarları testlere taşınmamalı.
     foreach ($key in "FINBUDGET_DB_PASSWORD", "FINBUDGET_POSTGRES_PASSWORD", "FINBUDGET_MIGRATOR_PASSWORD",
                       "FINBUDGET_RUNTIME_PASSWORD", "ConnectionStrings__DefaultConnection") {
         $deploymentSettings[$key] = [Environment]::GetEnvironmentVariable($key, "Process")
@@ -55,7 +55,7 @@ try {
             throw "$Label baglantisi gecersiz!"
         }
 
-        # Do not let Npgsql's target aliases override the keys checked here.
+        # Npgsql bağlantı seçeneklerinin eş anlamlı adlarla değiştirilmesini önlüyoruz.
         if ($builder.ContainsKey("Server") -or $builder.ContainsKey("DB")) {
             throw "$Label baglantisinda Host ve Database anahtarlarini kullanin!"
         }
@@ -86,7 +86,7 @@ try {
 
     $runtimeTarget = Get-ValidatedTestTarget $connectionString "Test veritabani"
 
-    # Only a validated local User Secrets fallback may change the database.
+    # Yalnızca doğrulanmış yerel User Secrets bağlantısında veritabanı adı değişebilir.
     if ($fromUserSecrets) {
         $runtimeTarget.Builder.set_Item("Database", $testDatabase)
         $runtimeTarget.Database = $testDatabase
@@ -113,11 +113,11 @@ try {
 
     $env:FINBUDGET_MIGRATIONS_CONNECTION = $migrationTarget.ConnectionString
 
-    # The migration runner must fail closed if it parses the connection differently.
+    # Bağlantı farklı yorumlansa bile ana veritabanına geçiş izni verme.
     $env:FINBUDGET_ALLOW_MAIN_DB = $null
     $env:FINBUDGET_ALLOW_DOCKER_DB = $null
 
-    # The migration process gets only migration credentials.
+    # Şema değişiklikleri için yalnızca geçiş hesabını kullan.
     $env:FINBUDGET_TEST_CONNECTION = $null
     dotnet run --project (Join-Path $projectRoot "tools/FinBudget.Migrations/FinBudget.Migrations.csproj")
 
@@ -125,7 +125,7 @@ try {
         throw "Migration basarisiz oldu!"
     }
 
-    # The test process gets only runtime credentials.
+    # Testlere yalnızca API hesabının bilgilerini aktar.
     $env:FINBUDGET_TEST_CONNECTION = $runtimeTarget.ConnectionString
     $env:FINBUDGET_MIGRATIONS_CONNECTION = $null
     dotnet test (Join-Path $projectRoot "tests/FinBudget.Api.Tests/FinBudget.Api.Tests.csproj")

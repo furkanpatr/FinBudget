@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<title>FinBudget · Genel bakış</title>
+<link rel="stylesheet" href="/panel.css?v=alerts1">
+<script defer src="/demo.js?v=alerts1"></script>
+<script defer src="/panel.js?v=alerts1"></script>
+<script defer src="/workflow.js?v=overview7"></script>
+<script defer src="/transactions.js?v=overview7"></script>
+<script defer src="/imports.js"></script>
+<script defer src="/payments.js"></script>
+<script defer src="/views.js?v=alerts1"></script>
+<script defer src="/notifications.js?v=alerts1"></script>
+</head>
+<body>
+<header><nav>
+<strong><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="11" fill="#225bd1"/><path d="M9 25V10H26L22 15H14V25ZM17 18H23L19 23H17Z" fill="#fff"/></svg>FinBudget</strong>
+<button id="menuToggle" hidden aria-expanded="false" aria-controls="sections" aria-label="Menü">☰</button>
+<div id="sections" hidden>
+<button data-target="panel"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Genel Bakış</button>
+<button data-target="budgets"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h18v14H3zM3 6l15-3v3M21 11h-6v4h6"/></svg>Bütçeler</button>
+<button data-target="discipline"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 18a10 10 0 1 1 18 0M12 15l5-6M6 13h1M12 7v1"/></svg>Finansal Disiplin</button>
+<button data-target="settings"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h6m4 0h8M3 18h10m4 0h4M9 4h4v4H9zM13 16h4v4h-4z"/></svg>Ayarlar</button></div>
+<span id="identity"></span><button hidden id="logout">Çıkış</button>
+</nav></header>
+<main>
+<section id="welcome">
+<div><small>KİŞİSEL BÜTÇE</small><h1>Ayın özeti<br>bir bakışta.</h1>
+<p>Gelir ve giderlerini, yaklaşan ödemelerini ve kalan taksitlerini takip et.</p>
+<button id="demo">Örnek paneli incele →</button><p class="trialHint">Hesap açmadan gelir ve gider eklemeyi dene.</p></div>
+<form id="login">
+<h2 id="loginTitle">Giriş yap</h2>
+<fieldset id="registration" hidden disabled>
+<label>Ad<input name="name" autocomplete="given-name" maxlength="100" required></label>
+<label>Soyad<input name="surname" autocomplete="family-name" maxlength="100" required></label>
+<label>Telefon (isteğe bağlı)<input type="tel" name="phone" autocomplete="tel" maxlength="100"></label>
+</fieldset>
+<label>E-posta<input type="email" name="email" autocomplete="username" required></label>
+<div class="passwordField">
+<label for="loginPassword">Şifre</label>
+<input type="password" id="loginPassword" name="password" autocomplete="current-password" required aria-describedby="passwordHint">
+<button id="showPassword" type="button" aria-controls="loginPassword" aria-label="Şifreyi göster">Göster</button>
+<p id="passwordHint" hidden>En az 6 karakter kullan.</p>
+</div>
+<button class="primary" id="submitLogin">Giriş yap</button>
+<p role="alert" id="error"></p>
+<button type="button" id="toggleRegister">Hesap oluştur</button>
+</form>
+</section>
+<section id="panel" tabindex="-1" hidden>
+<div class="bar"><h1 id="viewTitle">Genel Bakış</h1>
+<button id="bell" aria-label="Bildirimler" title="Bildirimler" popovertarget="inbox" disabled>
+<svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 9a6.5 6.5 0 0 0-13 0c0 5-2.5 6-2.5 8h18c0-2-2.5-3-2.5-8M10 20a2.4 2.4 0 0 0 4 0M12 1v1"/></svg>
+<span id="unread" hidden></span></button>
+<section popover id="inbox" aria-labelledby="inboxTitle">
+<div class="sectionTitle"><h2 id="inboxTitle">Bildirimler</h2><button id="closeInbox" popovertarget="inbox" popovertargetaction="hide" aria-label="Bildirimleri kapat">×</button></div>
+<div class="sectionTitle"><span id="inboxCount" role="status"></span><button id="readAll">Tümünü okundu işaretle</button></div>
+<div id="alerts"></div>
+</section>
+<div id="actions" hidden>
+<button id="addAction" popovertarget="addMenu">＋ İşlem ekle</button>
+<div popover id="addMenu">
+<button id="addIncome">＋ Gelir ekle</button>
+<button id="addExpense">＋ Gider ekle</button>
+<button id="importFile">Fiş veya ekstre yükle<small id="importHint" hidden>PDF, PNG, JPG, CSV · Kayıt sonrası</small></button>
+</div>
+
+</div>
+
+<div class="controls" id="monthControls"><button id="prev" aria-label="Önceki ay">‹</button><button id="month" title="Bu aya dön"></button><button id="next" aria-label="Sonraki ay">›</button><button id="refresh" aria-label="Bu aya dön ve yenile" title="Bu aya dön ve yenile">↻</button></div>
+</div>
+<div id="demoNote" hidden><span><b>Demo</b> · Eklediklerin çıkışta veya sayfayı yenilediğinde silinir.</span><button id="joinDemo">Hesap oluştur</button></div>
+<p id="notice" role="status"></p>
+<p id="saved" role="status"></p>
+<div id="content" hidden>
+<div id="stats" class="stats">
+<button id="incomeCard"><span aria-hidden="true">↙</span>Gelir<b id="income"></b><small id="incomeCount"></small></button>
+<button id="expenseCard"><span aria-hidden="true">↗</span>Gider<b id="expense"></b><small id="expenseCount"></small></button>
+<article>Aylık net<b id="net"></b></article><button id="scoreCard">Ödeme disiplini <b id="score"></b><small id="scoreHint"></small></button>
+</div>
+<section id="viewBody" hidden></section>
+<div class="grid" id="overview">
+<div class="activity"><article id="ledger" tabindex="-1"><div class="sectionTitle"><h2>İşlemler <span id="count"></span></h2><input type="search" id="search" aria-label="Bu ayın işlemlerinde ara" placeholder="İşlem veya kategori ara"></div><div id="filterBar" hidden><b id="filterLabel"></b><button id="filteredAdd" hidden></button><button id="clearFilter">Tümünü göster</button></div>
+<div class="columns" aria-hidden="true"><span>İşlem</span><span>Kategori</span><span>Tarih</span><span>Tutar</span></div>
+<div id="recent" aria-live="polite"></div></article>
+<aside id="inspector" aria-label="İşlem detayı" aria-live="polite"></aside></div>
+<article id="upcoming" tabindex="-1" aria-labelledby="paymentTitle">
+<div class="sectionTitle"><h2 id="paymentTitle">Ödemeler</h2><b id="due"></b></div>
+<p>Gecikenler ve önümüzdeki 30 günün toplamı</p>
+<div id="payments"></div>
+</article>
+<article id="plans" tabindex="-1"><h2>Taksitler</h2><p>Seçili ayın giderine dahil</p><div class="list" id="installments"></div></article>
+</div>
+</div>
+</section>
+<noscript>Paneli açmak için JavaScript’i etkinleştirin.</noscript>
+</main>
+<dialog id="editor" aria-labelledby="entryTitle">
+<form id="entry">
+<h2 id="entryTitle"></h2>
+<p id="entryHint"></p>
+<fieldset id="fields">
+<label>Toplam tutar (₺)<input id="amount" inputmode="decimal" placeholder="1250,50" required autofocus
+ pattern="[0-9]{1,8}([.,][0-9]{1,2})?" title="Binlik ayırıcı kullanmadan en fazla iki ondalık basamak girin."></label>
+<label><span id="dateLabel">Tarih</span><input id="date" type="date" min="0002-01-01" max="9998-12-31" required></label>
+<label>Kategori<select id="category" required></select></label>
+<div id="expenseFields">
+<label>Harcama yeri<input id="place" maxlength="100" required pattern=".*\S.*"></label>
+<label>Taksit sayısı<input id="parts" type="number" min="1" max="120" value="1" required></label>
+<label>Ödeme yöntemi<select id="method" required></select></label>
+</div>
+<label><span id="sourceLabel">Hesap</span> (isteğe bağlı)<select id="source"></select></label>
+<button type="button" id="newSource">Yeni ad ekle</button>
+<div id="sourceForm" hidden><label>Yalnızca ad girin<input id="sourceName" maxlength="80" autocomplete="off"></label>
+<button type="button" id="saveSource">Adı kaydet</button></div>
+<label>Açıklama (isteğe bağlı)<input id="description"></label>
+</fieldset>
+<p id="entryError" role="alert" class="late"></p>
+<div class="buttons"><button id="cancel" type="button">Vazgeç</button><button id="save" class="primary">Kaydet</button></div>
+</form>
+</dialog>
+<dialog id="flow" aria-labelledby="flowTitle">
+<div class="flowTop"><h2 id="flowTitle"></h2><button id="flowClose">Kapat</button></div>
+<section id="workspace"></section>
+<div class="feedback"><p role="status" id="flowInfo"></p><p role="alert" class="late" id="flowError"></p></div>
+</dialog>
+</body></html>

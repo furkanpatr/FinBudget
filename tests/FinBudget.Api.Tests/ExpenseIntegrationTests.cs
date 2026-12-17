@@ -155,7 +155,6 @@ public class ExpenseIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -188,7 +187,6 @@ public class ExpenseIntegrationTests
         var expenseId =
             createJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -213,7 +211,6 @@ public class ExpenseIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -241,7 +238,6 @@ public class ExpenseIntegrationTests
         var expenseId =
             createJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -266,7 +262,6 @@ public class ExpenseIntegrationTests
 
         var client = factory.CreateClient();
 
-        // User A
         var userAToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 
@@ -294,7 +289,6 @@ public class ExpenseIntegrationTests
         var expenseId =
             createJson.GetProperty("id").GetInt32();
 
-        // User B
         var userBToken =
             await TestAuthHelper.RegisterAndLoginAsync(client);
 

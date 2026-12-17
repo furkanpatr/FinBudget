@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run with bash on a disposable GitHub-hosted Linux runner.
+# Yalnızca GitHub’ın sağladığı geçici Linux ortamında çalıştırın.
 set +x
 set -euo pipefail
 
@@ -42,7 +42,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=FinBudget-CI-DataPro
 openssl pkcs12 -export -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 \
     -inkey .secrets/dp.key -in .secrets/dp.pem -out .secrets/dataprotection.pfx \
     -passout env:FINBUDGET_DP_CERT_PASSWORD
-# The API image runs as a non-root user and only this synthetic PFX is bind-mounted.
+# API yönetici yetkisiyle çalışmadığından yalnızca test sertifikasına okuma izni veriyoruz.
 chmod 0644 .secrets/dataprotection.pfx
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=FinBudget-CI-CA \
     -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \

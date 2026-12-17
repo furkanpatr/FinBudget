@@ -1,3 +1,4 @@
+using FinBudget.Api.Services;
 using Npgsql;
 using FinBudget.Api.Models;
 using System.Security.Claims;
@@ -9,7 +10,6 @@ public static class IncomeEndpoints
 {
     public static void MapIncomeEndpoints(this WebApplication app)
     {
-        // Veritabanındaki kullanıcının tüm gelirlerini getiren endpoint
         app.MapGet("/api/incomes", async (
             IConfiguration configuration,
             ClaimsPrincipal user,
@@ -38,7 +38,8 @@ public static class IncomeEndpoints
                         income_category_id,
                         amount,
                         date,
-                        description
+                        description, account_id,
+                        (SELECT name FROM accounts WHERE id=incomes.account_id AND user_id=incomes.user_id)
                     FROM incomes
                     WHERE user_id = @userId
                     ORDER BY id;
@@ -62,7 +63,9 @@ public static class IncomeEndpoints
                         reader.GetInt32(2),
                         reader.GetDecimal(3),
                         DateOnly.FromDateTime(reader.GetDateTime(4)),
-                        reader.IsDBNull(5) ? null : reader.GetString(5)
+                        reader.IsDBNull(5) ? null : reader.GetString(5),
+                        reader.IsDBNull(6) ? null : reader.GetInt32(6),
+                        reader.IsDBNull(7) ? null : reader.GetString(7)
                     ));
                 }
 
@@ -84,7 +87,6 @@ public static class IncomeEndpoints
         })
         .RequireAuthorization();
 
-        // Yeni geliri veritabanına ekleyen endpoint
         app.MapPost("/api/incomes", async (
             IncomeRequest income,
             IConfiguration configuration,
@@ -118,9 +120,9 @@ public static class IncomeEndpoints
 
                 var sql = """
                     INSERT INTO incomes
-                        (user_id, income_category_id, amount, date, description)
+                        (user_id, income_category_id, amount, date, description, account_id)
                     VALUES
-                        (@userId, @incomeCategoryId, @amount, @date, @description)
+                        (@userId, @incomeCategoryId, @amount, @date, @description, @account)
                     RETURNING id;
                     """;
 
@@ -131,6 +133,10 @@ public static class IncomeEndpoints
                 command.Parameters.AddWithValue(
                     "incomeCategoryId",
                     income.IncomeCategoryId);
+                var source = new PaymentSource(income.AccountId, null, null);
+                if (!await source.IsActiveAsync(connection, null, userId, default))
+                    return Results.BadRequest(new { message = "Hesap bulunamadı veya arşivde." });
+                source.Bind(command);
                 command.Parameters.AddWithValue("amount", income.Amount);
                 command.Parameters.AddWithValue("date", income.Date);
                 command.Parameters.AddWithValue(
@@ -172,7 +178,6 @@ public static class IncomeEndpoints
         })
         .RequireAuthorization();
 
-        // Geliri güncelleyen endpoint
         app.MapPut("/api/incomes/{id}", async (
             int id,
             IncomeRequest income,
@@ -218,7 +223,8 @@ public static class IncomeEndpoints
                         income_category_id = @incomeCategoryId,
                         amount = @amount,
                         date = @date,
-                        description = @description
+                        description = @description,
+                        account_id = CASE WHEN @clearSource THEN NULL ELSE COALESCE(@account, account_id) END
                     WHERE id = @id
                     AND user_id = @userId;
                     """;
@@ -227,10 +233,15 @@ public static class IncomeEndpoints
                     new NpgsqlCommand(sql, connection);
 
                 command.Parameters.AddWithValue("id", id);
+                command.Parameters.AddWithValue("clearSource", income.ClearSource);
                 command.Parameters.AddWithValue("userId", userId);
                 command.Parameters.AddWithValue(
                     "incomeCategoryId",
                     income.IncomeCategoryId);
+                var source = new PaymentSource(income.AccountId, null, null);
+                if (!await source.IsActiveAsync(connection, null, userId, default))
+                    return Results.BadRequest(new { message = "Hesap bulunamadı veya arşivde." });
+                source.Bind(command);
                 command.Parameters.AddWithValue("amount", income.Amount);
                 command.Parameters.AddWithValue("date", income.Date);
                 command.Parameters.AddWithValue(
