@@ -11,13 +11,48 @@ namespace FinBudget.Api.Tests;
 
 public class AuthIntegrationTests
 {
+    [Theory]
+    [InlineData(11, false)]
+    [InlineData(12, true)]
+    [InlineData(256, true)]
+    [InlineData(257, false)]
+    public async Task RegistrationAndResetHaveSameBounds(int length, bool valid)
+    {
+        await using var factory = new CustomWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var email = Guid.NewGuid()+"@example.invalid";
+        var password = new string('a',length);
+        var registration = await client.PostAsJsonAsync("/api/auth/register",new {name="Test",surname="User",email,password});
+        Assert.Equal(valid ? HttpStatusCode.Created : HttpStatusCode.BadRequest,registration.StatusCode);
+        var reset=await client.PostAsJsonAsync("/api/auth/reset-password",new {email,password,code="invalid"});
+        Assert.Equal(HttpStatusCode.BadRequest,reset.StatusCode);
+        var error=await reset.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal(!valid,error.GetProperty("message").GetString()==FinBudget.Api.Helpers.PasswordPolicy.Message);
+    }
+
+    [Fact]
+    public async Task ExistingShortPasswordStillWorks()
+    {
+        await using var factory = new CustomWebApplicationFactory();
+        using var client = factory.CreateClient();
+        var email=Guid.NewGuid()+"@example.invalid";
+        const string password="legacy";
+        await using var db=await PaymentTestDatabase.OpenAsync(factory);
+        await using var cmd=db.CreateCommand();
+        cmd.CommandText="INSERT INTO users(name,surname,email,password_hash) VALUES ('Test','Legacy',@email,@hash)";
+        cmd.Parameters.AddWithValue("email",email);
+        cmd.Parameters.AddWithValue("hash",new Microsoft.AspNetCore.Identity.PasswordHasher<object>().HashPassword(new object(),password));
+        await cmd.ExecuteNonQueryAsync();
+        (await client.PostAsJsonAsync("/api/auth/login",new {email,password})).EnsureSuccessStatusCode();
+    }
+
     [Fact]
     public async Task Registration_TrimsFields_AllowsMissingPhone_AndPreservesPassword()
     {
         await using var factory = new CustomWebApplicationFactory();
         using var client = factory.CreateClient();
         var email = $"identity-{Guid.NewGuid():N}@example.com";
-        var password = " 123456 ";
+        var password = $" {TestAuthHelper.TestPassword} ";
         var request = new { name = " Test ", surname = " User ", email = $" {email.ToUpperInvariant()} ", password };
         var created = await client.PostAsJsonAsync("/api/auth/register", request);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -75,7 +110,7 @@ public class AuthIntegrationTests
         await using var factory = new CustomWebApplicationFactory();
         using var client = factory.CreateClient();
         var response = await client.PostAsJsonAsync("/api/auth/register",
-            new {name="Test",surname="User",email,password="123456"});
+            new {name="Test",surname="User",email,password=TestAuthHelper.TestPassword});
         Assert.Equal(HttpStatusCode.BadRequest,response.StatusCode);
     }
 
@@ -95,7 +130,7 @@ public class AuthIntegrationTests
             surname = "User",
             phone = "5551112233",
             email = $"test-{Guid.NewGuid()}@example.com",
-            password = "123456"
+            password = TestAuthHelper.TestPassword
         };
 
         var response = await client.PostAsJsonAsync(
@@ -119,7 +154,7 @@ public class AuthIntegrationTests
         var client = factory.CreateClient();
 
         var email = $"login-{Guid.NewGuid()}@example.com";
-        var password = "123456";
+        var password = TestAuthHelper.TestPassword;
 
         var registerRequest = new
         {
@@ -173,7 +208,7 @@ public class AuthIntegrationTests
             surname = "Password",
             phone = "5551112233",
             email,
-            password = "123456"
+            password = TestAuthHelper.TestPassword
         };
 
         var registerResponse = await client.PostAsJsonAsync(
@@ -219,7 +254,7 @@ public class AuthIntegrationTests
             surname = "User",
             phone = "5551112233",
             email,
-            password = "123456"
+            password = TestAuthHelper.TestPassword
         };
 
         var firstResponse = await client.PostAsJsonAsync(

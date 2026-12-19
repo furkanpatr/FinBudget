@@ -383,6 +383,8 @@ $RECYCLE.BIN/
 requests.http
 
 .vscode/
+/.codex/
+/AGENTS.md
 
 # Yerel sertifikalar, özel anahtarlar ve parolalar
 .secrets/
@@ -393,3 +395,20 @@ requests.http
 *.key
 *.p12
 secrets.json
+
+# FinBudget yerel yedekleri, raporları ve dışa aktarımları
+*.dump
+*.dump.*
+*.backup
+*.bak
+*.sql.gz
+*.pgpass
+.pgpass
+pgpass.conf
+devices.v1.bin*
+DataProtection-Keys/
+finbudget-????-??-??.json
+finbudget-????-??-??.csv
+finbudget.json
+FinBudget-kullanim-*.html
+*.jks

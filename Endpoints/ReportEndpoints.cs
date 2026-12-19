@@ -553,135 +553,85 @@ public static class ReportEndpoints
                 await connection.OpenAsync();
 
                 // Geç yüklenen ekstrelerde ödeme tarihini esas al. Eski kayıtlarda geçmiş tarihi korunur.
-                var historySql = """
-                    SELECT h.action, h.old_planned_date, h.importance_level,
-                           COALESCE(e.date, (h.created_at AT TIME ZONE 'Europe/Istanbul')::date)
-                    FROM future_payment_history h
-                    LEFT JOIN payment_expenses pe ON h.action='paid' AND pe.future_payment_id=h.future_payment_id
-                    LEFT JOIN expenses e ON e.id=pe.expense_id AND e.user_id=h.user_id
-                    WHERE h.user_id=@userId
-                      AND COALESCE(e.date, (h.created_at AT TIME ZONE 'Europe/Istanbul')::date)
-                          BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date - 89
-                              AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date
-                    ORDER BY h.created_at DESC;
+                // Tek sorgu, ödeme sırasında aynı planın hem açık hem ödenmiş sayılmasını önler.
+                const string sql = """
+                    WITH events AS (
+                        SELECT 'h' || h.id AS key, h.action, h.old_planned_date AS due, h.importance_level,
+                               COALESCE(e.date, (h.created_at AT TIME ZONE 'Europe/Istanbul')::date) AS day,
+                               h.future_payment_id AS plan_id
+                        FROM future_payment_history h
+                        LEFT JOIN payment_expenses pe ON h.action='paid' AND pe.future_payment_id=h.future_payment_id
+                        LEFT JOIN expenses e ON e.id=pe.expense_id AND e.user_id=h.user_id
+                        WHERE h.user_id=@userId AND h.action<>'reversed'
+                          AND NOT EXISTS (SELECT 1 FROM future_payment_history x WHERE x.reverses_id=h.id)
+                          AND COALESCE(e.date, (h.created_at AT TIME ZONE 'Europe/Istanbul')::date)
+                              BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date - 89
+                                  AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date
+                        UNION ALL
+                        SELECT 'p' || id, 'overdue', planned_date, importance_level, planned_date, id
+                        FROM future_payments
+                        WHERE user_id=@userId AND status='pending'
+                          AND planned_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date
+                    )
+                    SELECT ev.key, ev.action, ev.due, ev.importance_level, ev.day,
+                           COALESCE(r.name,c.name,'Ödeme'),
+                           CASE WHEN p.status='pending' AND (ev.action='overdue' OR
+                               (ev.action='postponed' AND ev.key=(
+                                   SELECT 'h' || last_event.id FROM future_payment_history last_event
+                                   WHERE last_event.future_payment_id=p.id AND last_event.user_id=p.user_id
+                                     AND last_event.action='postponed' AND last_event.new_planned_date=p.planned_date
+                                     AND NOT EXISTS (SELECT 1 FROM future_payment_history x WHERE x.reverses_id=last_event.id)
+                                   ORDER BY last_event.id DESC LIMIT 1)))
+                               THEN p.id END
+                    FROM events ev
+                    LEFT JOIN future_payments p ON p.id=ev.plan_id AND p.user_id=@userId
+                    LEFT JOIN recurring_payments r ON r.id=p.recurring_payment_id AND r.user_id=@userId
+                    LEFT JOIN categories c ON c.id=p.category_id
+                    ORDER BY ev.day DESC, ev.key;
                     """;
-
-                await using var historyCommand =
-                    new NpgsqlCommand(historySql, connection);
-
-                historyCommand.Parameters.AddWithValue("userId", userId);
-
-                var historyCount = 0;
-                var onTimePayments = 0;
-                var latePayments = 0;
-                var postponements = 0;
-                var score = 70;
-
-                await using (var reader =
-                    await historyCommand.ExecuteReaderAsync())
+                await using var command = new NpgsqlCommand(sql, connection);
+                command.Parameters.AddWithValue("userId", userId);
+                await using var reader = await command.ExecuteReaderAsync();
+                var effects = new List<DisciplineEffect>();
+                while (await reader.ReadAsync())
                 {
-                    while (await reader.ReadAsync())
+                    var due = reader.GetFieldValue<DateOnly>(2);
+                    var day = reader.GetFieldValue<DateOnly>(4);
+                    var priority = reader.GetString(3);
+                    var kind = reader.GetString(1) switch
                     {
-                        historyCount++;
-
-                        var action = reader.GetString(0);
-                        var oldPlannedDate = reader.GetFieldValue<DateOnly>(1);
-                        var importanceLevel = reader.GetString(2);
-                        var paymentDate = reader.GetFieldValue<DateOnly>(3);
-
-                        if (action == "postponed")
-                        {
-                            postponements++;
-
-                            score -= importanceLevel switch
-                            {
-                                "low" => 2,
-                                "medium" => 4,
-                                "high" => 7,
-                                _ => 0
-                            };
-                        }
-                        else if (action == "paid")
-                        {
-                            if (paymentDate <= oldPlannedDate)
-                            {
-                                onTimePayments++;
-
-                                score += importanceLevel switch
-                                {
-                                    "low" => 3,
-                                    "medium" => 5,
-                                    "high" => 8,
-                                    _ => 0
-                                };
-                            }
-                            else
-                            {
-                                latePayments++;
-
-                                score -= importanceLevel switch
-                                {
-                                    "low" => 3,
-                                    "medium" => 6,
-                                    "high" => 10,
-                                    _ => 0
-                                };
-                            }
-                        }
-                    }
-                }
-                var overduePayments = 0;
-
-                var overdueSql = """
-                    SELECT importance_level
-                    FROM future_payments
-                    WHERE user_id = @userId
-                    AND status = 'pending'
-                    AND planned_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Istanbul')::date;
-                    """;
-
-                await using var overdueCommand =
-                    new NpgsqlCommand(overdueSql, connection);
-
-                overdueCommand.Parameters.AddWithValue("userId", userId);
-
-                await using (var overdueReader =
-                    await overdueCommand.ExecuteReaderAsync())
-                {
-                    while (await overdueReader.ReadAsync())
+                        "paid" => day <= due ? "onTime" : "late",
+                        var action => action
+                    };
+                    var weights = kind switch
                     {
-                        overduePayments++;
-
-                        var importanceLevel =
-                            overdueReader.GetString(0);
-
-                        score -= importanceLevel switch
-                        {
-                            "low" => 5,
-                            "medium" => 10,
-                            "high" => 15,
-                            _ => 0
-                        };
-                    }
-                }
-
-                if (historyCount == 0 && overduePayments == 0)
-                {
-                    return Results.Ok(new
+                        "onTime" => (3, 5, 8),
+                        "late" => (-3, -6, -10),
+                        "postponed" => (-2, -4, -7),
+                        "overdue" => (-5, -10, -15),
+                        _ => (0, 0, 0)
+                    };
+                    var points = priority switch
                     {
-                        message = "Financial discipline score için yeterli veri yok"
-                    });
+                        "low" => weights.Item1,
+                        "medium" => weights.Item2,
+                        "high" => weights.Item3,
+                        _ => 0
+                    };
+                    effects.Add(new DisciplineEffect(reader.GetString(0), kind, reader.GetString(5),
+                        priority, day, due, points, reader.IsDBNull(6) ? null : reader.GetInt32(6)));
                 }
+                if (effects.Count == 0)
+                    return Results.Ok(new { message = "Financial discipline score için yeterli veri yok" });
 
-                score = Math.Clamp(score, 0, 100);
-
+                var raw = 70 + effects.Sum(e => e.Points);
                 var response = new FinancialDisciplineScoreResponse(
-                    score,
-                    onTimePayments,
-                    latePayments,
-                    postponements,
-                    overduePayments
-                );
+                    Math.Clamp(raw, 0, 100),
+                    effects.Count(e => e.Kind == "onTime"),
+                    effects.Count(e => e.Kind == "late"),
+                    effects.Count(e => e.Kind == "postponed"),
+                    effects.Count(e => e.Kind == "overdue"),
+                    raw, effects);
 
                 return Results.Ok(response);
             }

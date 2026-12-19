@@ -9,5 +9,7 @@ public record FuturePaymentResponse(
     string Status,
     string? ImportanceLevel,
     int PaymentMethodId,
-    int? ExpenseId = null
+    int? ExpenseId = null,
+    string? Name = null,
+    bool? HasHistory = null
 );

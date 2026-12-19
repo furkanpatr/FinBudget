@@ -66,11 +66,18 @@ public static class DashboardEndpoints
                 )
                 SELECT json_build_object(
                     'today', today,
+                    'savingsGoal',(SELECT amount FROM savings_goals WHERE user_id=@userId AND period=@month),
                     'incomeCategories', (SELECT json_agg(json_build_object('id',id,'name',name) ORDER BY id) FROM income_categories),
                     'expenseCategories', (SELECT json_agg(json_build_object('id',id,'name',name) ORDER BY id) FROM categories),
                     'paymentMethods', (SELECT json_agg(json_build_object('id',id,'name',name) ORDER BY id) FROM payment_methods),
                     'income', (SELECT coalesce(sum(amount),0) FROM incomes
                         WHERE user_id=@userId AND date >= @month AND date < @until),
+                    'previousMonth', (SELECT json_build_object(
+                        'income', (SELECT coalesce(sum(amount),0) FROM incomes
+                            WHERE user_id=@userId AND date >= @previous AND date < @month),
+                        'expense', coalesce(sum(amount),0),
+                        'installments', coalesce(sum(amount) FILTER (WHERE installment_count>1),0))
+                        FROM spending WHERE date >= @previous AND date < @month),
                     'trend', CASE WHEN @includeTrend THEN (SELECT json_agg(json_build_object('month',start,'amount',coalesce(expense,0))
                         ORDER BY start) FROM months LEFT JOIN totals USING(start)) ELSE '[]'::json END,
                     'categories', (SELECT json_agg(g ORDER BY amount DESC,name) FROM (
@@ -91,6 +98,7 @@ public static class DashboardEndpoints
             cmd.Parameters.AddWithValue("userId", uid);
             cmd.Parameters.AddWithValue("month", month);
             cmd.Parameters.AddWithValue("includeTrend", includeTrend ?? true);
+            cmd.Parameters.AddWithValue("previous", month.AddMonths(-1));
             cmd.Parameters.AddWithValue("since", month.AddMonths(-5));
             cmd.Parameters.AddWithValue("until", month.AddMonths(1));
             return Results.Content((string)(await cmd.ExecuteScalarAsync(ct))!, "application/json");

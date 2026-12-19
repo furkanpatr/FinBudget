@@ -2,6 +2,9 @@
 .gitignore
 .vs/
 .vscode/
+.codex/
+AGENTS.md
+docs/
 **/bin/
 **/obj/
 **/TestResults/
@@ -25,3 +28,17 @@ tests/
 
 # Yerel API testleri
 **/requests.http
+**/*.dump
+**/*.dump.*
+**/*.sql.gz
+**/*.backup
+**/*.bak
+**/*.pgpass
+**/pgpass.conf
+**/devices.v1.bin*
+**/DataProtection-Keys/
+**/finbudget-????-??-??.json
+**/finbudget-????-??-??.csv
+**/finbudget.json
+**/FinBudget-kullanim-*.html
+**/*.jks

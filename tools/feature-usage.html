@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FinBudget · Özellik kullanımı</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f5fc;color:#172747;font:16px/1.5 system-ui;margin:auto;width:min(94%,880px);padding:32px 0;font-variant-numeric:tabular-nums}
+header,section{padding:clamp(16px,4vw,30px)}header{padding-top:0}strong{color:#225bd1}h1{font-size:clamp(24px,5vw,34px);margin:6px 0 16px}h2{font-size:18px;margin:0 0 12px}
+section{background:white;border-radius:20px;margin-bottom:16px}p,small{color:#526383}p{margin:6px 0}select{border:1px solid #adc0df;padding:8px;border-radius:10px;font:inherit;background:white;color:inherit}
+.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}output{font-size:36px;font-weight:700}
+#graph{height:140px;display:flex;align-items:end;gap:2px;border-bottom:1px solid #becde5;margin-top:20px}
+#graph div{background:#5685de;flex:1;max-height:100%;border-radius:4px 4px 0 0}#graph div:last-child{background:#1545a3}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 0;border-bottom:1px solid #edf1f8}td:last-child,th:last-child{text-align:right;padding-left:10px}
+td:first-child{width:52%}td i{display:block;background:#225bd1;height:7px;border-radius:5px}summary{cursor:pointer;color:#225bd1;margin-top:12px}
+</style>
+<header><strong>FinBudget</strong><h1>Özellik kullanımı</h1>
+<div class="line"><span id="range"></span><select id="period" aria-label="Rapor dönemi"><option value="7">Son 7 gün</option><option selected value="30">Son 30 gün</option><option value="90">Son 90 gün</option></select></div>
+<p>İstanbul saatine göre günlük toplamlar. Raporun son günü kısmi olabilir.</p></header>
+<section><div class="line"><h2>Günlük kullanım</h2><select id="metric" aria-label="Grafikte gösterilecek özellik" style="max-width:100%"><option value="">Tüm özellikler</option><option value="actions">Başarılı işlemler</option><option value="views">Bölüm geçişleri</option></select></div>
+<output id="total"></output><p id="note"></p>
+<div id="graph" aria-hidden="true"></div><div class="line"><small id="start"></small><small id="end"></small></div>
+<details><summary>Günlük sayıları göster</summary><table><thead><tr><th>Gün</th><th>Kullanım</th></tr></thead><tbody id="days"></tbody></table></details></section>
+<section><h2>Dönemdeki tüm özellikler</h2>
+<table><thead><tr><th colspan="2">Özellik</th><th>Kullanım</th></tr></thead><tbody id="ranking"></tbody></table>
+<p>0, o dönemde sayaca kullanım kaydedilmediğini gösterir. Ölçüm kapalıyken gerçekleşen işlemler görünmez.</p></section>
+<script>
+'use strict';
+const today=Date.parse('__TODAY__T00:00:00Z'), rows=__COUNTS__;
+const labels={
+income_add:'Gelir ekleme',income_edit:'Gelir düzenleme',income_remove:'Gelir silme',
+expense_add:'Gider ekleme',expense_edit:'Gider düzenleme',expense_remove:'Gider silme',
+plan_add:'Ödeme planlama',plan_edit:'Plan düzenleme',plan_remove:'Plan silme',plan_pay:'Ödeme kaydetme',plan_postpone:'Ödeme erteleme',plan_undo:'Ertelemeyi geri alma',
+recurring_add:'Düzenli plan ekleme',recurring_edit:'Düzenli plan düzenleme',recurring_remove:'Düzenli plan silme',recurring_toggle:'Düzenli plan durumu',
+budget_add:'Bütçe ekleme',budget_edit:'Bütçe düzenleme',budget_remove:'Bütçe silme',savings_save:'Birikim hedefi kaydetme',savings_remove:'Birikim hedefi silme',
+import_preview:'İçe aktarma önizlemesi',import_confirm:'İçe aktarma onayı',account_add:'Hesap ekleme',card_add:'Kart ekleme',export_data:'Veri dışa aktarma',
+view_overview:'Genel Bakış ekranı',view_budgets:'Bütçeler ekranı',view_discipline:'Finansal Disiplin ekranı',view_settings:'Ayarlar ekranı'};
+const el=id=>document.getElementById(id), format=n=>n.toLocaleString('tr-TR');
+const day=i=>new Date(today-i*86400000).toLocaleDateString('tr-TR',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'});
+for(const [key,label] of Object.entries(labels).sort((a,b)=>a[1].localeCompare(b[1],'tr')))
+ el('metric').add(new Option(label,key));
+function render(){
+ const n=Number(el('period').value), daily=Array(n).fill(0n), counts=new Map(Object.keys(labels).map(k=>[k,0n]));
+ const filter=el('metric').value;
+ for(const [i,k,v] of rows) if(i<n && counts.has(k)){
+   if(!filter || k===filter || (k.startsWith('view_')?'views':'actions')===filter) daily[i]+=BigInt(v);
+   counts.set(k,counts.get(k)+BigInt(v));
+ }
+ const sorted=[...counts].sort(([a,x],[b,y])=>x===y?labels[a].localeCompare(labels[b],'tr'):x>y?-1:1);
+ const peak=daily.reduce((a,b)=>a>b?a:b), sum=daily.reduce((a,b)=>a+b);
+ el('range').textContent=day(n-1)+' – '+day(0); el('start').textContent=day(n-1);
+ el('end').textContent=day(0);
+ el('total').textContent=format(sum);el('note').textContent=sum?'Aynı kişinin farklı kullanımları ayrı sayılır.':'Bu seçim için kayıt yok.';
+ for(const id of ['graph','days','ranking']) el(id).replaceChildren();
+ for(let i=n-1;i>=0;i--){
+   const v=daily[i], bar=document.createElement('div');
+   bar.title=day(i)+' · '+format(v);bar.style.height=v?Math.max(1,Number(v*100n/peak))+'%':'0';el('graph').append(bar);
+   const row=el('days').insertRow();row.insertCell().textContent=day(i);row.insertCell().textContent=format(v);
+ }
+ for(const [k,v] of sorted){
+   const row=el('ranking').insertRow();row.insertCell().textContent=labels[k];
+   const bar=document.createElement('i');bar.style.width=v?Math.max(1,Number(v*100n/sorted[0][1]))+'%':'0';
+   row.insertCell().append(bar);row.insertCell().textContent=format(v);
+ }
+}
+el('metric').onchange=el('period').onchange=render;render();
+</script></html>

@@ -48,7 +48,7 @@ public class LoggingIntegrationTests
             surname = "Test",
             email = $"logging-{Guid.NewGuid()}@example.com",
             phone = "5551112233",
-            password = "123456"
+            password = TestAuthHelper.TestPassword
         };
 
         var response = await client.PostAsJsonAsync(

@@ -1,10 +1,7 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using FinBudget.Api.Models;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
-using System.Text;
+using FinBudget.Api.Helpers;
 using System.Net.Mail;
 
 namespace FinBudget.Api.Endpoints;
@@ -29,11 +26,11 @@ public static class AuthEndpoints
                 });
             }
 
-            if (request.Password.Length < 6)
+            if (!PasswordPolicy.Accepts(request.Password))
             {
                 return Results.BadRequest(new
                 {
-                    message = "Şifre en az 6 karakter olmalıdır"
+                    message = PasswordPolicy.Message
                 });
             }
 
@@ -162,10 +159,11 @@ public static class AuthEndpoints
                     "Kullanıcı oluşturulurken beklenmeyen bir hata oluştu."
                 );
             }
-        });
+        }).RequireRateLimiting("register");
 
         app.MapPost("/api/auth/login", async (
             LoginRequest request,
+            HttpContext context,
             IConfiguration configuration,
             ILoggerFactory loggerFactory) =>
         {
@@ -246,52 +244,8 @@ public static class AuthEndpoints
                     return Results.Unauthorized();
                 }
 
-                var jwtKey =
-                    configuration["Jwt:Key"];
-
-                var claims = new[]
-                {
-                    new Claim(
-                        ClaimTypes.NameIdentifier,
-                        userId.ToString()
-                    ),
-                    new Claim(
-                        ClaimTypes.Email,
-                        email
-                    )
-                };
-
-                var securityKey =
-                    new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(jwtKey!)
-                    );
-
-                var credentials =
-                    new SigningCredentials(
-                        securityKey,
-                        SecurityAlgorithms.HmacSha256
-                    );
-
-                var token =
-                    new JwtSecurityToken(
-                        issuer: configuration["Jwt:Issuer"],
-                        audience: configuration["Jwt:Audience"],
-                        claims: claims,
-                        expires: DateTime.UtcNow.AddHours(1),
-                        signingCredentials: credentials
-                    );
-
-                var tokenString =
-                    new JwtSecurityTokenHandler()
-                        .WriteToken(token);
-
-                return Results.Ok(new
-                {
-                    id = userId,
-                    email = email,
-                    token = tokenString,
-                    message = "Giriş başarılı"
-                });
+                await reader.CloseAsync();
+                return await DeviceSessions.Login(context, connection, configuration, userId, email, passwordHash);
             }
             catch (Exception ex)
             {
@@ -306,6 +260,6 @@ public static class AuthEndpoints
                     "Giriş işlemi sırasında beklenmeyen bir hata oluştu."
                 );
             }
-        });
+        }).RequireRateLimiting("login");
     }
 }

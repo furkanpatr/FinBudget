@@ -2,9 +2,12 @@
 
 const wideLedger = matchMedia('(min-width: 961px)');
 let filterLedger;
+const kinds = [...$('kinds').children];
+const types = [undefined,false,true];
+kinds.forEach((button,index)=>button.onclick = ()=>filterLedger?.(types[index],false,true));
 function resetLedger() {
     filterLedger = null;
-    $('filteredAdd').onclick = $('clearFilter').onclick = $('search').oninput = null;
+    $('clearFilter').onclick = $('search').oninput = null;
     $('filterBar').hidden = true;
     for (const id of ['count','incomeCount','expenseCount','inspector','filterLabel']) $(id).replaceChildren();
 }
@@ -19,7 +22,7 @@ function showTransactions(expense,data,selectedRow) {
     }
     const kind = expense?'expense':'income';
     if (selectedRow) flow.classList.add('drawer');
-    const title = expense?'Giderler':'Gelirler';
+    const title = selectedRow?'İşlem detayı':expense?'Giderler':'Gelirler';
     startFlow(title+' · '+$('month').textContent,data,()=>runFlow('İşlemler yükleniyor…',async()=>{
         const rows = selectedRow ? [selectedRow] : await api('dashboard/transactions?month='+month+'&kind='+kind);
         const list = block();
@@ -28,7 +31,6 @@ function showTransactions(expense,data,selectedRow) {
         const summary = element('div');
         summary.className = 'ledgerSummary';
         summary.append(element('span',rows.length+' işlem'),element('b',money(cents/100)));
-        summary.append(action(expense?'Gider ekle':'Gelir ekle',()=>openEntry(expense,data),true));
         if (!rows.length) list.append(element('p','Bu ay henüz işlem yok.'));
         for (const row of rows) {
             const category = row.category || (expense ? lookup(data.expenseCategories,row.categoryId)
@@ -72,7 +74,8 @@ function showTransactions(expense,data,selectedRow) {
             }
             list.append(details);
         }
-        page(summary,list);
+        if (selectedRow) page(list);
+        else page(summary,list);
     }));
 }
 
@@ -163,11 +166,9 @@ async function showRecent(data,signal) {
             const query = search.value.trim().toLocaleLowerCase('tr');
             const matches = entries.filter(item=>item.text.includes(query) && (!selection || item.expense===selection.expense));
             $('count').textContent = matches.length;
+            kinds.forEach((button,index)=>button.setAttribute('aria-pressed',String(selection?.expense===types[index])));
             $('filterBar').hidden = !selection;
             if (selection) {
-                $('filteredAdd').hidden = false;
-                $('filteredAdd').textContent = selection.expense?'Gider ekle':'Gelir ekle';
-                $('filteredAdd').onclick = ()=>openEntry(selection.expense,data);
                 const cents = matches.reduce((sum,item)=>sum+Math.round(item.row.monthlyAmount*100),0);
                 $('filterLabel').textContent = (selection.expense?'Giderler':'Gelirler')+' · '+money(cents/100);
             }
@@ -197,9 +198,9 @@ async function showRecent(data,signal) {
             more();
             select(list.querySelector('button'),matches[0]);
         };
-        filterLedger = (expense,navigate=true)=>{
+        filterLedger = (expense,navigate=true,keepSearch=false)=>{
             selection = expense===undefined ? null : {expense};
-            search.value = '';
+            if (!keepSearch) search.value = '';
             renderRows();
             if (navigate) {
                 $('ledger').focus({preventScroll:true});

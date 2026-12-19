@@ -6,10 +6,12 @@ namespace FinBudget.Api.Tests;
 
 public static class TestAuthHelper
 {
+    internal static readonly string TestPassword = Guid.NewGuid().ToString("N");
+
     public static async Task<string> RegisterAndLoginAsync(HttpClient client)
     {
         var email = $"auth-{Guid.NewGuid()}@example.com";
-        var password = "123456";
+        var password = TestAuthHelper.TestPassword;
 
         var registerRequest = new
         {

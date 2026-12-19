@@ -37,7 +37,18 @@ var isDockerHost =
 connectionOptions.Host == "db" &&
 Environment.GetEnvironmentVariable("FINBUDGET_ALLOW_DOCKER_DB") == "YES";
 
-if (!isLocalHost && !isDockerHost)
+// Remote runs require an independently pinned direct endpoint and the restricted schema owner.
+var managedHost = Environment.GetEnvironmentVariable("FINBUDGET_MANAGED_HOST");
+var isManagedHost =
+    !string.IsNullOrWhiteSpace(managedHost) &&
+    managedHost.Contains('.') &&
+    Uri.CheckHostName(managedHost) == UriHostNameType.Dns &&
+    string.Equals(connectionOptions.Host, managedHost, StringComparison.OrdinalIgnoreCase) &&
+    connectionOptions.SslMode == SslMode.VerifyFull &&
+    connectionOptions.Username == "finbudget_migrator" &&
+    databaseName == "finbudget";
+
+if (managedHost is not null ? !isManagedHost : !isLocalHost && !isDockerHost)
 {
     Console.Error.WriteLine("Migration hedef sunucusuna izin verilmedi.");
     return 1;

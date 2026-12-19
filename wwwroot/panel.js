@@ -13,6 +13,109 @@ function shift(date, months, days=0) {
     return d.toISOString().slice(0,10);
 }
 let month = current, token = '', request, demoSession;
+const securePanel = location.protocol==='https:';
+$('rememberLabel').hidden = !securePanel;
+$('remember').defaultChecked = securePanel && (matchMedia('(display-mode: standalone)').matches || navigator.standalone===true);
+let rememberedUser, renewal, signingOut, sessionGeneration=0;
+const logoutFlag = 'finbudget.logoutPending';
+const logoutCookie = '__Host-fb-logout';
+const sessionSignal = 'finbudget.sessionChanged';
+let localLock=false, sessionChannel;
+try { sessionChannel=new BroadcastChannel(sessionSignal); } catch { /* Storage event fallback. */ }
+function pendingLogout() {
+    if (localLock) return true;
+    try {
+        if (securePanel && document.cookie.split(';').some(c=>c.trim()===logoutCookie+'=1')) return true;
+        return localStorage.getItem(logoutFlag)==='1';
+    } catch {
+        // Never restore a device automatically when we cannot check its logout state.
+        return true;
+    }
+}
+function markLogout(pending) {
+    localLock=pending;
+    try {
+        if (pending) localStorage.setItem(logoutFlag,'1');
+        else localStorage.removeItem(logoutFlag);
+    } catch { /* The independent expiry flag also works when storage is full. */ }
+    if (securePanel) {
+        try {
+            document.cookie=logoutCookie+'=1; Path=/; Secure; SameSite=Strict; Max-Age='+(pending?2592000:0);
+        } catch { /* Retain the in-memory lock even if both stores are inaccessible. */ }
+    }
+}
+function notifySessionChange() {
+    // No user identifiers or credentials are shared between tabs.
+    if (sessionChannel) sessionChannel.postMessage('changed');
+    else try {
+        localStorage.setItem(sessionSignal,'1');
+        localStorage.removeItem(sessionSignal);
+    } catch { /* This tab still closes its own session. */ }
+}
+function invalidateOtherTab() {
+    if (token) logout('Başka bir sekmede oturum değişti. Yeniden giriş yap.');
+    else sessionGeneration++;
+}
+async function sessionAction(action) {
+    const response = await fetch('/api/auth/'+(action==='restore'?'session':'logout'), {
+        method:'POST',headers:{'X-FinBudget-Session':action},cache:'no-store',
+        keepalive:action==='logout',signal:AbortSignal.timeout(60000)
+    });
+    if (response.status===401 && action==='restore') return null;
+    if (!response.ok) throw Error('Oturum kontrol edilemedi.');
+    return action==='restore'?response.json():null;
+}
+function finishLogout() {
+    if (signingOut) return signingOut;
+    markLogout(true);
+    signingOut=sessionAction('logout').then(()=>markLogout(false)).catch(()=>{
+        if (!token && !demoSession) $('error').textContent='Sunucudan çıkış tamamlanamadı. Bağlantı kurunca sayfayı yenile.';
+    }).finally(()=>{signingOut=null;});
+    return signingOut;
+}
+async function authenticatedFetch(url,options) {
+    const generation=sessionGeneration;
+    const previous=token;
+    const response=await fetch(url,options);
+    if (response.status!==401 || !rememberedUser || generation!==sessionGeneration || pendingLogout()) return response;
+    if (previous===token) {
+        renewal ??= sessionAction('restore').finally(()=>{if(generation===sessionGeneration) renewal=null;});
+        const data=await renewal;
+        if (!data?.token || data.id!==rememberedUser || generation!==sessionGeneration || pendingLogout()) return response;
+        token=data.token;
+    }
+    options.signal?.throwIfAborted();
+    options.headers.Authorization='Bearer '+token;
+    return fetch(url,options);
+}
+async function restorePanel() {
+    if (!securePanel) return;
+    const generation=sessionGeneration;
+    $('welcome').hidden=true;
+    $('opening').hidden=false;
+    try {
+        if (pendingLogout()) return await finishLogout();
+        const data=await sessionAction('restore');
+        if (!data?.token || generation!==sessionGeneration || pendingLogout()) return;
+        rememberedUser=data.id;
+        token=data.token;
+        openPanel(data.email,data.id);
+    } catch {
+        $('error').textContent='Oturum kontrol edilemedi. Bağlantını kontrol edip sayfayı yenile.';
+    } finally {
+        $('opening').hidden=true;
+        $('welcome').hidden=!!token;
+    }
+}
+window.addEventListener('DOMContentLoaded',restorePanel,{once:true});
+if(sessionChannel) sessionChannel.onmessage=event=>{
+    if(event.data==='changed') invalidateOtherTab();
+};
+window.addEventListener('online',()=>{if(pendingLogout() && !signingOut && !token) finishLogout();});
+window.addEventListener('storage',event=>{
+    if (event.key===sessionSignal && event.newValue==='1') invalidateOtherTab();
+});
+window.addEventListener('pageshow',event=>{if(event.persisted && token) location.reload();});
 function element(tag, text='') {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -30,18 +133,87 @@ function line(target, label, amount, detail, late=false) {
     row.append(title, element('b',money(amount)));
     $(target).append(row);
 }
+const rateFormat = new Intl.NumberFormat('tr-TR',{style:'percent',maximumFractionDigits:1});
+function monthFigures(income,expense,installments) {
+    const net=income-expense;
+    return {income,expense,installments,net,rate:income>0 ? rateFormat.format(net/income) : '—'};
+}
+function renderMonthlySummary(data,figures) {
+    const prior=data.previousMonth;
+    const previous=prior && monthFigures(Math.round(prior.income*100),Math.round(prior.expense*100),
+        Math.round(prior.installments*100));
+    const hasPrevious=previous && (previous.income || previous.expense);
+    const {income,expense,net,rate}=figures;
+    const empty=!income && !expense;
+    const rateLabel=$('savingRate');
+    rateLabel.textContent=empty?'Henüz işlem yok':income?'Tasarruf oranı '+rate:'Gelir kaydı yok';
+    rateLabel.className=net<0?'loss':net>0?'gain':'';
+    const delta=net-(previous?.net || 0);
+    $('savingChange').textContent=empty?'Gelir veya gider ekleyerek başla':
+        !hasPrevious?'Önceki ayda kayıt yok':!delta?'Net tutar geçen ayla aynı':
+        'Geçen aya göre net '+money(Math.abs(delta)/100)+(delta>0?' arttı':' azaldı');
+    const detail=$('savingDetail');
+    detail.replaceChildren(savingsPanel(data,net));
+    if (empty) {
+        detail.append(element('p','Bu aya işlem eklediğinde tasarruf analizini burada görebilirsin.'));
+        return;
+    }
+    const table=element('table');
+    table.setAttribute('aria-label','Aylık finansal karşılaştırma');
+    function row(label,values,header=false) {
+        const line=table.insertRow();
+        const title=element('th',label);
+        title.scope=header?'col':'row';
+        line.append(title);
+        for (const value of values) {
+            const cell=element(header?'th':'td',value);
+            if (header) cell.scope='col';
+            line.append(cell);
+        }
+    }
+    const label=date=>dateLabel(date,{month:'short',year:'numeric'});
+    row('Kalem',[label(shift(month,-1)),label(month)],true);
+    for(const [key,title] of [['income','Gelir'],['expense','Gider'],['installments','Gidere dahil taksit'],
+        ['net','Aylık net'],['rate','Tasarruf oranı']]) {
+        const format=f=>key==='rate'?f.rate:money(f[key]/100);
+        row(title,[hasPrevious?format(previous):'—',format(figures)]);
+    }
+    const explanation=element('div');
+    explanation.append(element('strong',net<0?money(-net/100)+' açık':net>0?money(net/100)+' gelir fazlası':'Gelir ve gider eşit'));
+    explanation.append(element('p',income?'Tasarruf oranı, gelirden giderler çıkarıldıktan sonra kalan tutarın gelire oranıdır.':
+        'Gelir kaydı olmadığı için tasarruf oranı hesaplanamadı.'));
+    if (hasPrevious && delta) {
+        const incomeDiff=income-previous.income, expenseDiff=expense-previous.expense;
+        const describe=(name,diff)=>name+' '+money(Math.abs(diff)/100)+(diff>0?' arttı.':' azaldı.');
+        explanation.append(element('p',[incomeDiff && describe('Gelir',incomeDiff),expenseDiff && describe('Gider',expenseDiff)].filter(Boolean).join(' ')));
+    }
+    explanation.append(element('small',(month===current?'Bu ay henüz tamamlanmadı. ':'')+
+        'Yalnızca kayıtlı işlemler ve aya düşen taksitler hesaba katılır. Bekleyen ödemeler hariçtir.'));
+    detail.append(table,explanation);
+}
+const totalCents = rows=>(rows || []).reduce((sum,row)=>sum+Math.round(row.amount*100),0);
+function dashboardFigures(data) {
+    const {income,installments,categories}=data;
+    return monthFigures(Math.round(income*100),totalCents(categories),totalCents(installments));
+}
 function render(data) {
-    const {income,payments,installments,categories} = data;
-    const expense = (categories ?? []).reduce((sum,row)=>sum+Math.round(row.amount*100),0)/100;
-    $('income').textContent = money(income);
-    $('expense').textContent = money(expense);
-    $('net').textContent = money(Math.round((income-expense)*100)/100);
+    const figures=dashboardFigures(data);
+    const {payments,installments}=data;
+    $('income').textContent = money(figures.income/100);
+    $('expense').textContent = money(figures.expense/100);
+    $('net').textContent = money(figures.net/100);
+    renderMonthlySummary(data,figures);
     for (const id of ['payments','installments']) $(id).replaceChildren();
-    $('due').textContent = money((payments || []).reduce((sum,p)=>sum+Math.round(p.amount*100),0)/100);
-    showRecent(data,request.signal);
+    $('due').textContent = month===current ? money(totalCents(payments)/100) : '';
+    const signal = request.signal;
+    const ledgerReady = showRecent(data,signal);
+    async function openLedger(expense) {
+        if (wideLedger.matches && !filterLedger) await ledgerReady;
+        if (!signal.aborted) showTransactions(expense,data);
+    }
     bindViews(data,request.signal);
-    $('incomeCard').onclick = ()=>showTransactions(false,data);
-    $('expenseCard').onclick = ()=>showTransactions(true,data);
+    $('incomeCard').onclick = ()=>openLedger(false);
+    $('expenseCard').onclick = ()=>openLedger(true);
     if (!installments?.length) $('installments').append(element('p','Bu ay taksit yok.'));
     installments?.forEach(p=>line('installments',p.place || 'Alışveriş',p.amount,
         [p.card,p.number+'/'+p.count,p.remaining ? p.remaining+' taksit kaldı':'Son taksit'].filter(Boolean).join(' · ')));
@@ -49,7 +221,7 @@ function render(data) {
 function dashboard(date,signal) {
     return api('dashboard?month='+date+'&includeTrend=false','GET',null,signal);
 }
-async function load(selected, confirmation='') {
+async function load(selected, confirmation='',refreshSubscriptions=false) {
     today = istanbulDate.format(new Date());
     current = today.slice(0,7) + '-01';
     selected ??= current;
@@ -58,6 +230,7 @@ async function load(selected, confirmation='') {
         if (confirmation) confirmation += ' Gelecek tarihli işlem için güncel ay gösteriliyor.';
         selected = current;
     }
+    const direction = selected.localeCompare(month);
     month = selected;
     $('bell').disabled = true;
     $('inbox').hidePopover();
@@ -65,6 +238,10 @@ async function load(selected, confirmation='') {
     $('sections').inert = true;
     $('saved').textContent = confirmation;
     $('month').textContent = dateLabel(month,{month:'long',year:'numeric'});
+    if (direction && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        $('month').animate([{opacity:0,transform:'translateX('+direction*18+'px)'},
+            {opacity:1,transform:'translateX(0)'}],{duration:240,easing:'ease-out'});
+    }
     $('next').disabled = month>=current;
     $('prev').disabled = month==='0002-01-01';
     $('content').inert = $('actions').inert = true;
@@ -72,6 +249,13 @@ async function load(selected, confirmation='') {
     request?.abort();
     const pending = request = new AbortController();
     try {
+        if (token && refreshSubscriptions) {
+            try {
+                await api('recurring-payments/process-due?automaticOnly=true','POST',null,pending.signal);
+            } catch {
+                $('saved').textContent += ' Vadeler kontrol edilemedi. Yenile düğmesiyle tekrar dene.';
+            }
+        }
         const data = await dashboard(selected,pending.signal);
         if (pending.signal.aborted) return;
         render(data);
@@ -87,16 +271,17 @@ async function load(selected, confirmation='') {
             $('notice').textContent = 'Veriler alınamadı. Yenile düğmesiyle tekrar dene.';
         }
     } finally {
-        if (!pending.signal.aborted) { $('sections').inert = false; $('content').inert = false; $('actions').inert = $('content').hidden; }
+        if (!pending.signal.aborted) { $('sections').inert = false; $('content').inert = false; $('actions').inert = $('content').hidden; browserReminders.navigate(); }
     }
 }
 function returnToCurrentMonth() {
-    return load();
+    return load(undefined, '', !!token);
 }
-function openPanel(identity,userId) {
+function openPanel(identity,userId,newAccount=false) {
+    setupWelcome(newAccount || !userId);
     notifications.start(userId);
     $('demoNote').hidden = $('importHint').hidden = !!token;
-    $('sections').hidden = $('menuToggle').hidden = false;
+    $('sections').hidden = false;
     resetViews();
     $('welcome').hidden = true;
     $('identity').textContent = identity;
@@ -104,14 +289,19 @@ function openPanel(identity,userId) {
     returnToCurrentMonth();
 }
 function logout(message='') {
+    sessionGeneration++;
+    rememberedUser = null;
+    renewal = null;
     request?.abort();
+    $('firstSteps').replaceChildren();
     notifications.stop();
+    $('monthlySummary').open=false;
+    for(const id of ['savingRate','savingChange','savingDetail']) $(id).replaceChildren();
     closeFlow();
     $('importFile').onclick = null;
     closeEntry();
     $('incomeCard').onclick = $('expenseCard').onclick = $('addIncome').onclick = $('addExpense').onclick = null;
-    $('sections').hidden = $('menuToggle').hidden = true;
-    $('menuToggle').setAttribute('aria-expanded','false');
+    $('sections').hidden = true;
     resetLedger();
     resetViews();
     $('search').oninput = null;
@@ -127,7 +317,12 @@ function logout(message='') {
 $('prev').onclick = ()=>load(shift(month,-1));
 $('next').onclick = ()=>load(shift(month,1));
 $('month').onclick = $('refresh').onclick = returnToCurrentMonth;
-$('logout').onclick = ()=>logout();
+$('logout').onclick = ()=>{
+    const revoke = !!rememberedUser;
+    if (token) notifySessionChange();
+    logout();
+    if (revoke) finishLogout();
+};
 $('demo').onclick = ()=>{
     demoSession = createDemo(istanbulDate.format(new Date()).slice(0,7)+'-01');
     openPanel('Demo');
@@ -157,19 +352,48 @@ function setRegistration(enabled) {
     else email.removeAttribute('maxlength');
     $('registration').hidden = $('registration').disabled = !enabled;
     $('loginTitle').textContent = $('submitLogin').textContent = enabled?'Hesap oluştur':'Giriş yap';
+    $('forgot').hidden = enabled;
     $('toggleRegister').textContent = enabled?'Girişe dön':'Hesap oluştur';
     const password = $('login').elements.password;
     password.autocomplete = enabled?'new-password':'current-password';
-    password.minLength = enabled ? 6 : 1;
+    password.minLength = enabled ? 12 : 1;
+    if (enabled) password.maxLength=256;
+    else password.removeAttribute('maxlength');
     $('error').textContent = '';
 }
+$('forgot').onclick = ()=>startFlow('Şifremi unuttum',null,()=>{
+    const email = control('email',$('login').elements.email.value,{autocomplete:'username'});
+    const code = control('text','',{autocomplete:'off',spellcheck:false,pattern:'[0-9a-fA-F]{32}',title:'32 karakterli kurtarma kodu'});
+    const password = control('password','',{autocomplete:'new-password',minLength:12,maxLength:256});
+    const confirm = control('password','',{autocomplete:'new-password'});
+    const form = element('form');
+    const save = element('button','Şifreyi yenile');
+    save.className='primary';
+    form.append(element('p','Ayarlar bölümünde oluşturduğun tek kullanımlık kodu gir. İşlem tüm açık oturumları kapatır.'),
+        field('E-posta',email),field('Kurtarma kodu',code),field('Yeni şifre (12–256 karakter)',password),
+        field('Yeni şifreyi tekrarla',confirm),save);
+    form.onsubmit=event=>{
+        event.preventDefault();
+        runFlow('Şifre yenileniyor…',async()=>{
+            if (password.value!==confirm.value) throw Error('Şifreler eşleşmiyor.');
+            const response=await fetch('/api/auth/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({email:email.value.trim(),code:code.value,password:password.value}),signal:session.controller.signal});
+            if (!response.ok) throw Error((await response.json().catch(()=>null))?.message || 'Şifre yenilenemedi.');
+            $('login').elements.email.value=email.value;
+            $('loginPassword').value='';
+            page(element('p','Şifren yenilendi. Giriş yaptıktan sonra Ayarlar bölümünde yeni bir kurtarma kodu oluştur.'),
+                action('Girişe dön',closeFlow,true));
+        });
+    };
+    page(form);
+});
 $('toggleRegister').onclick = ()=>setRegistration($('registration').disabled);
 $('login').onsubmit = async event=>{
     event.preventDefault();
     const form = event.currentTarget;
     const button = $('submitLogin');
     if (button.disabled) return;
-    button.disabled = $('demo').disabled = $('toggleRegister').disabled = true;
+    button.disabled = $('demo').disabled = $('forgot').disabled = $('toggleRegister').disabled = true;
     revealPassword(false);
     const registering = !$('registration').disabled;
     button.textContent = registering?'Hesap oluşturuluyor…':'Giriş yapılıyor…';
@@ -194,23 +418,29 @@ $('login').onsubmit = async event=>{
             setRegistration(false);
             button.textContent = 'Giriş yapılıyor…';
         }
+        if (signingOut) await signingOut;
+        if (securePanel) headers['X-FinBudget-Session']=$('remember').checked?'remember':'forget';
         const response = await fetch('/api/auth/login',{method:'POST',headers,
             body:JSON.stringify({email:values.email,password:values.password})});
         if (!response.ok) {
             $('error').textContent = registering?'Hesabın oluşturuldu. Giriş yapmayı tekrar dene.':
+                response.status===429 ? 'Çok fazla deneme. Bir dakika sonra tekrar dene.' :
                 response.status===401 ? 'E-posta veya şifre hatalı.' : 'Giriş yapılamadı. Tekrar dene.';
             return;
         }
         const data = await response.json();
         if (!data.token) throw new Error();
+        markLogout(false);
+        notifySessionChange();
+        rememberedUser=data.remembered?data.id:null;
         token = data.token;
         form.reset();
-        openPanel(data.email,data.id);
+        openPanel(data.email,data.id,registering);
     } catch {
         $('error').textContent = registering && $('registration').disabled ?
             'Hesabın oluşturuldu. Giriş yapmayı tekrar dene.' : 'Sunucuya bağlanılamadı. Tekrar dene.';
     } finally {
-        button.disabled = $('demo').disabled = $('toggleRegister').disabled = false;
+        button.disabled = $('demo').disabled = $('forgot').disabled = $('toggleRegister').disabled = false;
         button.textContent = $('loginTitle').textContent;
     }
 };
@@ -244,6 +474,9 @@ async function openEntry(expense,data,row) {
     $('date').value = row?.date || (month===current ? today : month);
     $('description').maxLength = expense ? 100 : 200;
     $('expenseFields').hidden = !expense;
+    $('entryOptions').open = !!row;
+    $('entryOptions').querySelector('summary').textContent = expense?'Taksit, kart veya hesap ve açıklama':'Hesap ve açıklama';
+    $('parts').parentElement.hidden = !expense;
     $('parts').disabled = $('place').disabled = $('method').disabled = !expense;
     options('category',expense ? data.expenseCategories : data.incomeCategories,'Kategori seç');
     options('method',data.paymentMethods);
@@ -328,6 +561,7 @@ async function openEntry(expense,data,row) {
         return;
     }
     $('save').textContent = 'Kaydet';
+    const requestKey = row ? null : creationKey();
     $('entry').onsubmit = async event=>{
         event.preventDefault();
         if ($('save').disabled) return;
@@ -343,6 +577,7 @@ async function openEntry(expense,data,row) {
         const description = $('description').value.trim();
         const parts = expense ? $('parts').valueAsNumber : 1;
         if (Math.round(amount*100)<parts) {
+            $('entryOptions').open = true;
             $('entryError').textContent = 'Tutar her ödeme için en az 1 kuruş olmalı.';
             return;
         }
@@ -361,7 +596,7 @@ async function openEntry(expense,data,row) {
         $('save').textContent = 'Kaydediliyor…';
         try {
             const path = (expense ? 'expenses' : 'incomes')+(row?'/'+row.id:'');
-            await api(path,row?'PUT':'POST',body,pending.signal);
+            await api(path,row?'PUT':'POST',body,pending.signal,requestKey);
             if (pending.signal.aborted) return;
             closeEntry();
             if (flow.open) closeFlow();
@@ -377,8 +612,3 @@ async function openEntry(expense,data,row) {
         }
     };
 }
-
-$('menuToggle').onclick = event=>{
-    const button = event.currentTarget;
-    button.setAttribute('aria-expanded',button.getAttribute('aria-expanded')!=='true');
-};

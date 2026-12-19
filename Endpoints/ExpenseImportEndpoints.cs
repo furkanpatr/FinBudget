@@ -31,6 +31,7 @@ public static class ExpenseImportEndpoints
     {
         var group = app.MapGroup("/api/expense-imports").RequireAuthorization();
         group.MapPost("/preview", Preview)
+            .RequireRateLimiting("import-preview")
             .WithMetadata(new RequestSizeLimitAttribute(9 * 1024 * 1024));
         group.MapPost("/revise", Revise)
             .WithMetadata(new RequestSizeLimitAttribute(128 * 1024));
@@ -107,7 +108,7 @@ public static class ExpenseImportEndpoints
         var error = ReadTicket(Protector(provider), revision.Token, uid, out var ticket);
         if (error != null) return error;
         var place = revision.Place?.Trim() ?? ticket.Item.Place;
-        if (!Money.IsValid(revision.Amount) || revision.Date == default ||
+        if (!Money.IsValid(revision.Amount) || !FinancialDate.Valid(revision.Date) ||
             place.Length is < 1 or > 100 || place.Any(char.IsControl))
             return Results.BadRequest(new { message = "Tarih, tutar ve iş yerini kontrol edin." });
         var count = revision.InstallmentCount ?? ticket.Item.InstallmentCount;

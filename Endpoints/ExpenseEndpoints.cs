@@ -30,6 +30,7 @@ public static class ExpenseEndpoints
     public static void MapExpenseEndpoints(this WebApplication app)
     {
         app.MapGet("/api/expenses", async (
+            int? limit, int? offset, decimal? amount,
             IConfiguration configuration,
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory) =>
@@ -40,6 +41,10 @@ public static class ExpenseEndpoints
                 return Results.Unauthorized();
             }
 
+
+            if (!ListPage.Valid(limit, offset)) return ListPage.Invalid();
+            if (amount.HasValue && !Money.IsValid(amount.Value))
+                return Results.BadRequest(new { message = Money.ValidationMessage });
 
             try
             {
@@ -67,12 +72,15 @@ public static class ExpenseEndpoints
                         installment_count
                     FROM expenses
                     WHERE user_id = @userId
-                    ORDER BY id;
+                      AND (@amount IS NULL OR amount = @amount)
+                    ORDER BY id LIMIT @limit OFFSET @offset;
                     """;
 
                 await using var command =
                     new NpgsqlCommand(sql, connection);
 
+                ListPage.Bind(command, limit, offset);
+                command.Parameters.Add("amount", NpgsqlTypes.NpgsqlDbType.Numeric).Value = (object?)amount ?? DBNull.Value;
                 command.Parameters.AddWithValue("userId", userId);
 
                 await using var reader =
@@ -220,6 +228,7 @@ public static class ExpenseEndpoints
 
         app.MapPost("/api/expenses", async (
             ExpenseRequest expense,
+            HttpRequest httpRequest,
             IConfiguration configuration,
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory) =>
@@ -232,6 +241,8 @@ public static class ExpenseEndpoints
 
             var source = new PaymentSource(expense.AccountId, expense.CardId, expense.InstallmentCount);
             var method = source.ResolveMethod(expense.PaymentMethodId);
+            if (!FinancialDate.Fits(expense.Date, expense.InstallmentCount ?? 1) &&
+                expense.InstallmentCount is null or (>= 1 and <= 120)) return FinancialDate.Invalid();
             if (!Money.IsValid(expense.Amount) ||
                 expense.CategoryId <= 0 ||
                 method <= 0)
@@ -262,8 +273,11 @@ public static class ExpenseEndpoints
                     new NpgsqlConnection(connectionString);
 
                 await connection.OpenAsync();
+                await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+                var creation = new CreateRequest(userId, "/api/expenses", "Harcama başarıyla eklendi");
+                if (await creation.CheckAsync(httpRequest, expense, tx) is { } prior) return prior;
 
-                if (!await source.IsActiveAsync(connection, null, userId, default))
+                if (!await source.IsActiveAsync(connection, tx, userId, default))
                     return Results.BadRequest(new { message = "Hesap veya kart bulunamadı ya da arşivde." });
                 var sql = """
                     INSERT INTO expenses
@@ -274,28 +288,21 @@ public static class ExpenseEndpoints
                     """;
 
                 await using var command =
-                    new NpgsqlCommand(sql, connection);
+                    new NpgsqlCommand(sql, connection, tx);
 
                 command.Parameters.AddWithValue("userId", userId);
                 command.Parameters.AddWithValue("categoryId", expense.CategoryId);
                 command.Parameters.AddWithValue("amount", expense.Amount);
                 command.Parameters.AddWithValue("date", expense.Date);
                 command.Parameters.AddWithValue("place", expense.Place);
-                command.Parameters.AddWithValue("description", expense.Description);
+                command.Parameters.AddWithValue("description", expense.Description ?? "");
                 source.Bind(command);
                 command.Parameters.AddWithValue("paymentMethodId", method);
 
                 var newId =
                     (int)(await command.ExecuteScalarAsync())!;
 
-                return Results.Created(
-                    $"/api/expenses/{newId}",
-                    new
-                    {
-                        id = newId,
-                        message = "Harcama başarıyla eklendi"
-                    }
-                );
+                return await creation.CommitAsync(tx, newId);
             }
             catch (PostgresException ex) when (ex.SqlState == "23503")
             {
@@ -342,6 +349,8 @@ public static class ExpenseEndpoints
 
             var source = new PaymentSource(expense.AccountId, expense.CardId, expense.InstallmentCount);
             var method = source.ResolveMethod(expense.PaymentMethodId);
+            if (!FinancialDate.Fits(expense.Date, expense.InstallmentCount ?? 1) &&
+                expense.InstallmentCount is null or (>= 1 and <= 120)) return FinancialDate.Invalid();
             if (!Money.IsValid(expense.Amount) ||
                 expense.CategoryId <= 0 ||
                 method <= 0)
@@ -414,7 +423,7 @@ public static class ExpenseEndpoints
                 command.Parameters.AddWithValue("amount", expense.Amount);
                 command.Parameters.AddWithValue("date", expense.Date);
                 command.Parameters.AddWithValue("place", expense.Place);
-                command.Parameters.AddWithValue("description", expense.Description);
+                command.Parameters.AddWithValue("description", expense.Description ?? "");
                 source.Bind(command);
                 command.Parameters.AddWithValue("clearSource", expense.ClearSource);
                 command.Parameters.AddWithValue("paymentMethodId", method);

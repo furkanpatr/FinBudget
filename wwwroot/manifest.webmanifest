@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "FinBudget",
+  "short_name": "FinBudget",
+  "description": "Gelirlerini, giderlerini ve yaklaşan ödemelerini takip et.",
+  "categories": ["finance", "productivity"],
+  "lang": "tr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ecf3ff",
+  "theme_color": "#225bd1",
+  "icons": [
+    {"src":"/brand.svg","sizes":"any","type":"image/svg+xml","purpose":"any"},
+    {"src":"/apple-touch-icon.png","sizes":"180x180","type":"image/png"}
+  ]
+}

@@ -42,6 +42,64 @@ var expectedLegacy = new[] { legacyPrefix + initial, legacyPrefix + seed, legacy
 var empty = NewDatabase();
 ExpectApplied(MigrationRunner.Run(empty), allScripts.Count);
 AssertJournal(empty, expectedCurrent);
+Assert(allScripts.Count >= 16 && allScripts[15].Name == currentPrefix + "016_user_date_indexes.sql",
+    "Expected the user date index migration in position 016");
+Assert(allScripts.Count >= 17 && allScripts[16].Name == currentPrefix + "017_device_sessions.sql",
+    "Expected the device sessions migration in position 017");
+Assert((bool)Scalar(empty, """
+    SELECT count(*) = 2 FROM pg_index
+    WHERE indrelid = 'public.device_sessions'::regclass AND indisvalid
+      AND indexrelid IN ('public.ix_device_sessions_user_id'::regclass,
+                         'public.ix_device_sessions_expires_at'::regclass)
+    """)!, "Device session lookup and expiry indexes");
+Assert(allScripts.Count >= 18 && allScripts[17].Name == currentPrefix + "018_feature_usage.sql",
+    "Expected the aggregate usage migration in position 018");
+Execute(empty, """
+    DO $test$
+    DECLARE
+        today date := (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date;
+        bad_day date;
+    BEGIN
+        INSERT INTO public.feature_usage VALUES (today-90,'income_add',99), (today-89,'income_add',1);
+        PERFORM public.add_feature_usage(today, 'income_add', 2);
+        PERFORM public.add_feature_usage(today, 'income_add', 3);
+        PERFORM public.add_feature_usage(today, 'income_edit', 4);
+        PERFORM public.add_feature_usage(today-6, 'income_add', 7);
+        IF (SELECT count(*) FROM public.feature_usage) <> 4
+           OR (SELECT sum(uses) FROM public.feature_usage) <> 17
+           OR (SELECT uses FROM public.feature_usage WHERE day=today AND feature='income_add') IS DISTINCT FROM 5
+           OR (SELECT min(day) FROM public.feature_usage) <> today-89 THEN
+            RAISE EXCEPTION 'Usage aggregation or retention failed';
+        END IF;
+        FOREACH bad_day IN ARRAY ARRAY[today-7, today+1] LOOP
+            BEGIN
+                PERFORM public.add_feature_usage(bad_day, 'income_add', 1);
+                RAISE EXCEPTION 'Accepted an out-of-window usage date';
+            EXCEPTION WHEN invalid_parameter_value THEN NULL;
+            END;
+        END LOOP;
+        BEGIN
+            PERFORM public.add_feature_usage(today, 'unlisted', 1);
+            RAISE EXCEPTION 'Accepted an unlisted feature';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+        BEGIN
+            PERFORM public.add_feature_usage(today, 'income_add', 0);
+            RAISE EXCEPTION 'Accepted a non-positive usage increment';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END;
+    END;
+    $test$;
+    """);
+Assert((bool)Scalar(empty, """
+    SELECT to_regclass('public.create_requests') IS NOT NULL
+       AND to_regclass('public.protection_keys') IS NOT NULL
+       AND to_regclass('public.push_state') IS NOT NULL
+       AND (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid
+            WHERE c.relnamespace='public'::regnamespace AND i.indisvalid
+              AND c.relname IN ('ix_expenses_user_date','ix_incomes_user_date','ix_future_payments_user_date',
+                                'ix_history_user_created','ix_recurring_user_due'))=5
+    """)!, "Managed persistence tables and user indexes");
 AssertSeeds(empty);
 Assert((bool)Scalar(empty, """
     SELECT EXISTS (
@@ -305,13 +363,13 @@ static void InsertSyntheticData(string connection, bool scheduleExists)
 
 static string DataSnapshot(string connection) => (string)Scalar(connection, """
     SELECT jsonb_build_object(
-        'users', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.users t),
+        'users', (SELECT jsonb_agg((jsonb_build_object('recovery_hash',NULL) || to_jsonb(t)) ORDER BY id) FROM public.users t),
         'expenses', (SELECT jsonb_agg(to_jsonb(t) - 'account_id' - 'card_id' - 'installment_count' ORDER BY id) FROM public.expenses t),
         'incomes', (SELECT jsonb_agg(to_jsonb(t) - 'account_id' ORDER BY id) FROM public.incomes t),
         'budget_limits', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.budget_limits t),
-        'recurring_payments', (SELECT jsonb_agg(to_jsonb(t) - 'schedule_day' ORDER BY id) FROM public.recurring_payments t),
+        'recurring_payments', (SELECT jsonb_agg((jsonb_build_object('automatic',false) || to_jsonb(t)) - 'schedule_day' ORDER BY id) FROM public.recurring_payments t),
         'future_payments', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.future_payments t),
-        'future_payment_history', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.future_payment_history t)
+        'future_payment_history', (SELECT jsonb_agg((jsonb_build_object('reverses_id',NULL) || to_jsonb(t)) ORDER BY id) FROM public.future_payment_history t)
     )::text
     """)!;
 

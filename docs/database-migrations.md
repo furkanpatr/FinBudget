@@ -11,6 +11,21 @@ DbUp, [SQL dosyalarını](../Database/Migrations) sırayla çalıştırır. Daha
 
 - **008** hesap ve kart adlarını, isteğe bağlı gelir ve gider bağlantılarını ve taksit sayısını ekler. Önceki giderler tek çekim kalır. Eski kayıtlara otomatik hesap veya kart atanmaz. Geçişten sonra [yetkileri uygulayıp doğrulayın](database-roles.md). Taksitli kayıtlar varken eski sürüm raporları tutarın tamamını ilk ayda gösterir.
 
+- **009** düzenli planlara varsayılanı kapalı `automatic` alanı ve aktif abonelikler için vade indeksi ekler. Eski planlar manuel kalır. Dağıtımda önce şemayı güncelleyin. Eski API sürümüne dönmek arka plan üretimini durdurur. Abonelik seçimlerini ve oluşturulan ödemeleri korumak için sütunu silmeyin.
+
+- **010** ödeme geçmişine `reverses_id`, tekil geri alma indeksi ve `reversed` eylemi ekler. Mevcut satırlar korunur. API rolünün geçmişi güncelleme veya silme yetkisine ihtiyacı yoktur. Önce geçişi, sonra API’yi dağıtın. Düzeltme kaydedildikten sonra önceki API puanı yanlış hesaplayabilir. Geri dönüş için düzeltme kayıtlarını anlayan sürümü kullanın. Geçmişi veya sütunu silmeyin.
+
+- **011** mevcut kullanıcılar için boş başlayan `recovery_hash` alanını ekler. Yalnızca kurtarma kodunun SHA-256 özeti saklanır. Ayrı rollü kurulumlarda geçişten sonra `Database/Roles/grants.sql` ve `verify.sql` çalıştırın. Kullanıcı tablosundaki güncelleme yetkisi yalnızca `password_hash` ve `recovery_hash` sütunlarına verilir. Yeni oturum denetimi nedeniyle ilk dağıtımda yeniden giriş gerekir. Sürüm geri alınırsa eski oturumların yeniden kullanılmaması için JWT imza anahtarını değiştirin. Kurtarma sütununu koruyun.
+- **012** yalnızca kimliği ve parola özeti eşleşen hesabı temizleyen `public.delete_finbudget_account(integer,text)` işlevini kurar. Geçiş işlevi çağırmaz. Geçmiş tablolarına genel silme yetkisi vermez. Ayrı rollerde geçişlerden sonra grants.sql ve verify.sql çalıştırılır. Uygulamayı geri alırken yürütme yetkisini kaldırın. Kullanıcının onaylayarak sildiği veriler sürüm değişikliğiyle geri gelmez.
+- **013** kullanıcı ve ay başına tek hedef saklayan `savings_goals` tablosunu ekler. Hesap silindiğinde hedefler de silinir. Eski API sürümüne dönülürse tablo ve geçiş geçmişi korunur.
+- **014** gelir, gider ve manuel ödeme planı oluşturma istekleri için tekrar denetimi ekler. Eski istemciler işlem anahtarı göndermiyorsa bu koruma uygulanmaz.
+- **015** yönetilen kurulumdaki şifreli bildirim kayıtlarını ve veri koruma anahtarlarını saklar. Yerel cihaz dosyalarını otomatik taşımaz. Sertifika ve parolasını ayrı yedekleyin.
+- **016** tarih sorguları için beş indeks ekler. Kilit bekleme sınırı beş saniyedir. Yazmaları bekletebileceği için bakım aralığı planlayın.
+- **017** isteğe bağlı 30 günlük cihaz oturumlarını ve iki indeksi ekler. Eski sürüme dönerken etkin oturumların nasıl iptal edileceğini önceden planlayın.
+- **018** [özellik sayaçlarını](feature-usage.md) ve toplama işlevini ekler. Uygulama rolünün toplamları okuma veya tabloyu doğrudan değiştirme yetkisi yoktur. Eski sürüme dönüşte rapor tablosunu koruyun.
+
+Her yükseltmeden önce [yedek ve geri yükleme denemesi](secret-management.md) yapın. Geçiş sonrasında [rol yetkilerini](database-roles.md) yeniden uygulayıp doğrulayın. Geri dönüş gerekirse yazmaları durdurun, uyumlu uygulamayı ve yedeği önce ayrı bir ortamda sınayın. Uygulanmış SQL dosyalarını veya geçiş günlüğünü elle değiştirmeyin.
+
 Eski API sürümüne dönerseniz tutar kontrolünü ve indeksi koruyun. Ödeme geçmişini korumayan sürümlerde PUT ve DELETE işlemlerini önceden kısıtlayın.
 
 Ana veritabanında güncelleme için `FINBUDGET_ALLOW_MAIN_DB=YES` gerekir. Compose içindeki veritabanına bağlanırken ayrıca `FINBUDGET_ALLOW_DOCKER_DB=YES` gerekir.

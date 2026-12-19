@@ -73,6 +73,10 @@ public sealed class PublicationBoundary
             return Task.CompletedTask;
         }
 
+        // Only the validated TLS proxy may supply the client address. NGINX overwrites this header.
+        if (context.Request.Headers.TryGetValue("X-Real-IP", out var source) &&
+            source.Count == 1 && IPAddress.TryParse(source[0], out var client))
+            context.Items[typeof(PublicationBoundary)] = NormalizeAddress(client);
         context.Request.Scheme = "https";
         return next(context);
     }

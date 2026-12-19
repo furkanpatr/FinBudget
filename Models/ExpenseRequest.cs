@@ -6,7 +6,7 @@ public record ExpenseRequest(
     decimal Amount,
     DateOnly Date,
     string Place,
-    string Description,
+    string? Description,
     int PaymentMethodId = 0,
     int? AccountId = null, int? CardId = null, int? InstallmentCount = null,
     bool ClearSource = false

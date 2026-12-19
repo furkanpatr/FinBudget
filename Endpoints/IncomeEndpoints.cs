@@ -11,6 +11,7 @@ public static class IncomeEndpoints
     public static void MapIncomeEndpoints(this WebApplication app)
     {
         app.MapGet("/api/incomes", async (
+            int? limit, int? offset,
             IConfiguration configuration,
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory) =>
@@ -20,6 +21,8 @@ public static class IncomeEndpoints
             {
                 return Results.Unauthorized();
             }
+
+            if (!ListPage.Valid(limit, offset)) return ListPage.Invalid();
 
             try
             {
@@ -42,12 +45,13 @@ public static class IncomeEndpoints
                         (SELECT name FROM accounts WHERE id=incomes.account_id AND user_id=incomes.user_id)
                     FROM incomes
                     WHERE user_id = @userId
-                    ORDER BY id;
+                    ORDER BY id LIMIT @limit OFFSET @offset;
                     """;
 
                 await using var command =
                     new NpgsqlCommand(sql, connection);
 
+                ListPage.Bind(command, limit, offset);
                 command.Parameters.AddWithValue("userId", userId);
 
                 await using var reader =
@@ -89,6 +93,7 @@ public static class IncomeEndpoints
 
         app.MapPost("/api/incomes", async (
             IncomeRequest income,
+            HttpRequest httpRequest,
             IConfiguration configuration,
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory) =>
@@ -99,6 +104,7 @@ public static class IncomeEndpoints
                 return Results.Unauthorized();
             }
 
+            if (!FinancialDate.Valid(income.Date)) return FinancialDate.Invalid();
             if (!Money.IsValid(income.Amount) ||
                 income.IncomeCategoryId <= 0)
             {
@@ -117,6 +123,9 @@ public static class IncomeEndpoints
                     new NpgsqlConnection(connectionString);
 
                 await connection.OpenAsync();
+                await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+                var creation = new CreateRequest(userId, "/api/incomes", "Gelir başarıyla eklendi");
+                if (await creation.CheckAsync(httpRequest, income, tx) is { } prior) return prior;
 
                 var sql = """
                     INSERT INTO incomes
@@ -127,14 +136,14 @@ public static class IncomeEndpoints
                     """;
 
                 await using var command =
-                    new NpgsqlCommand(sql, connection);
+                    new NpgsqlCommand(sql, connection, tx);
 
                 command.Parameters.AddWithValue("userId", userId);
                 command.Parameters.AddWithValue(
                     "incomeCategoryId",
                     income.IncomeCategoryId);
                 var source = new PaymentSource(income.AccountId, null, null);
-                if (!await source.IsActiveAsync(connection, null, userId, default))
+                if (!await source.IsActiveAsync(connection, tx, userId, default))
                     return Results.BadRequest(new { message = "Hesap bulunamadı veya arşivde." });
                 source.Bind(command);
                 command.Parameters.AddWithValue("amount", income.Amount);
@@ -146,14 +155,7 @@ public static class IncomeEndpoints
                 var newId =
                     (int)(await command.ExecuteScalarAsync())!;
 
-                return Results.Created(
-                    $"/api/incomes/{newId}",
-                    new
-                    {
-                        id = newId,
-                        message = "Gelir başarıyla eklendi"
-                    }
-                );
+                return await creation.CommitAsync(tx, newId);
             }
             catch (PostgresException ex) when (ex.SqlState == "23503")
             {
@@ -198,6 +200,7 @@ public static class IncomeEndpoints
                 return Results.Unauthorized();
             }
 
+            if (!FinancialDate.Valid(income.Date)) return FinancialDate.Invalid();
             if (!Money.IsValid(income.Amount) ||
                 income.IncomeCategoryId <= 0)
             {

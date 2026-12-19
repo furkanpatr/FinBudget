@@ -85,6 +85,9 @@ public class FinancialDisciplineIntegrationTests
             await scoreResponse.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(55, json.GetProperty("score").GetInt32());
+        var effect = Assert.Single(json.GetProperty("effects").EnumerateArray());
+        Assert.Equal("overdue", effect.GetProperty("kind").GetString());
+        Assert.Equal(-15, effect.GetProperty("points").GetInt32());
         Assert.Equal(1, json.GetProperty("overduePayments").GetInt32());
     }
 
@@ -145,8 +148,53 @@ public class FinancialDisciplineIntegrationTests
             await scoreResponse.Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(60, json.GetProperty("score").GetInt32());
+        var effect = Assert.Single(json.GetProperty("effects").EnumerateArray());
+        Assert.Equal("late", effect.GetProperty("kind").GetString());
+        Assert.Equal(-10, effect.GetProperty("points").GetInt32());
         Assert.Equal(1, json.GetProperty("latePayments").GetInt32());
         Assert.Equal(0, json.GetProperty("overduePayments").GetInt32());
+    }
+
+    [Fact]
+    public async Task UndoLatestPostponement_RejectsStaleForeignAndPaid_AndUsesActualPaymentDate()
+    {
+        await using var factory = new CustomWebApplicationFactory();
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            await TestAuthHelper.RegisterAndLoginAsync(client));
+        var due = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-3));
+        var created = await client.PostAsJsonAsync("/api/future-payments", new {
+            categoryId = 1, amount = 123.45m, plannedDate = due, importanceLevel = "medium", paymentMethodId = 1
+        });
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        var path = $"/api/future-payments/{id}";
+        const string score = "/api/reports/financial-discipline-score";
+        async Task<string> Postpone(int days)
+        {
+            (await client.PatchAsJsonAsync(path + "/postpone", new { newPlannedDate = due.AddDays(days) })).EnsureSuccessStatusCode();
+            var effects = (await client.GetFromJsonAsync<JsonElement>(score)).GetProperty("effects");
+            var latest = effects.EnumerateArray().Single(e => e.GetProperty("correctablePlanId").ValueKind == JsonValueKind.Number);
+            Assert.Equal(id, latest.GetProperty("correctablePlanId").GetInt32());
+            return path + "/undo-postpone/" + latest.GetProperty("key").GetString()![1..];
+        }
+        var first = await Postpone(6);
+        var second = await Postpone(8);
+        var other = factory.CreateClient();
+        other.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            await TestAuthHelper.RegisterAndLoginAsync(other));
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PatchAsync(second, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsync(first, null)).StatusCode);
+        var results = await Task.WhenAll(client.PatchAsync(second, null), client.PatchAsync(second, null));
+        Assert.Single(results, r => r.IsSuccessStatusCode);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        (await client.PatchAsync(first, null)).EnsureSuccessStatusCode();
+        var history = await client.GetFromJsonAsync<JsonElement>("/api/future-payments/history");
+        Assert.Equal(4, history.GetArrayLength());
+        Assert.Equal(2, history.EnumerateArray().Count(h => h.GetProperty("action").GetString() == "reversed"));
+        Assert.Equal(60, (await client.GetFromJsonAsync<JsonElement>(score)).GetProperty("score").GetInt32());
+        (await client.PatchAsJsonAsync(path + "/pay", new { date = due })).EnsureSuccessStatusCode();
+        Assert.Equal(75, (await client.GetFromJsonAsync<JsonElement>(score)).GetProperty("score").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PatchAsync(first, null)).StatusCode);
     }
 
     [Fact]
@@ -325,6 +373,8 @@ public class FinancialDisciplineIntegrationTests
 
         Assert.Equal(100, json.GetProperty("score").GetInt32());
         Assert.Equal(4, json.GetProperty("onTimePayments").GetInt32());
+        Assert.Equal(102, json.GetProperty("rawScore").GetInt32());
+        Assert.Equal(32, json.GetProperty("effects").EnumerateArray().Sum(e => e.GetProperty("points").GetInt32()));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using FinBudget.Api.Helpers;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -17,8 +18,7 @@ internal readonly record struct PaymentSource(int? AccountId, int? CardId, int? 
         ValidCount(InstallmentCount ?? 1, amount, date);
 
     public static bool ValidCount(int count, decimal amount, DateOnly date) =>
-        count is >= 1 and <= 120 && amount * 100 >= count &&
-        (count == 1 || (date != default && date <= DateOnly.MaxValue.AddMonths(1 - count)));
+        FinancialDate.Fits(date, count) && amount * 100 >= count;
 
     public void Bind(NpgsqlCommand cmd)
     {

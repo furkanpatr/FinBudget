@@ -1,3 +1,7 @@
+using FinBudget.Api.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -8,6 +12,45 @@ namespace FinBudget.Api.Tests;
 
 public class RecurringPaymentIntegrationTests
 {
+    [Fact]
+    public async Task SubscriptionWorker_OnlyActiveAutomaticPlans_ExactlyOnce()
+    {
+        await using var factory = new CustomWebApplicationFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer", await TestAuthHelper.RegisterAndLoginAsync(client));
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Istanbul"));
+        const string path = "/api/recurring-payments";
+        async Task<int> Create(string name, bool automatic, DateOnly day)
+        {
+            var response = await client.PostAsJsonAsync(path, new {
+                categoryId = 1, paymentMethodId = 1, name, amount = 19.99m, frequency = "monthly",
+                nextDueDate = day, importanceLevel = "medium", automatic
+            });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        }
+        await Create("Manual", false, today);
+        await Create("Future", true, today.AddDays(1));
+        var id = await Create("Paused", true, today);
+        (await client.PatchAsJsonAsync($"{path}/{id}/status", new {isActive=false})).EnsureSuccessStatusCode();
+        await Create("Music", true, today);
+        await Create("Internet", true, today);
+        var worker = new SubscriptionWorker(factory.Services.GetRequiredService<IConfiguration>(),
+            NullLogger<SubscriptionWorker>.Instance);
+        await Task.WhenAll(worker.RunOnceAsync(),worker.RunOnceAsync());
+        await worker.RunOnceAsync();
+        var rows = await client.GetFromJsonAsync<JsonElement[]>("/api/future-payments");
+        Assert.Equal(new[] {"Internet","Music"},rows!.Select(p=>p.GetProperty("name").GetString()).Order());
+        Assert.All(rows!, p=>{
+            Assert.Equal(19.99m,p.GetProperty("amount").GetDecimal());
+            Assert.Equal("pending",p.GetProperty("status").GetString());
+        });
+        (await client.PatchAsJsonAsync($"{path}/{id}/status", new {isActive=true})).EnsureSuccessStatusCode();
+        await worker.RunOnceAsync();
+        Assert.Equal(3,(await client.GetFromJsonAsync<JsonElement[]>("/api/future-payments"))!.Length);
+    }
+
     [Fact]
     public async Task ProcessDue_WithDueRecurringPayment_CreatesFuturePayment()
     {

@@ -10,5 +10,6 @@ public record RecurringPaymentResponse(
     DateOnly NextDueDate,
     string ImportanceLevel,
     bool IsActive,
-    string? Description
+    string? Description,
+    bool Automatic = false
 );

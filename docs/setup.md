@@ -111,12 +111,15 @@ docker compose down
 
 ## Testler
 
-Entegrasyon testleri gerçek PostgreSQL kullanır. Ayrı bir test ortamında `finbudget_automated_test` veritabanını oluşturun ve [rolleri hazırlayın](database-roles.md). Test aracı veritabanını kendisi oluşturmaz.
+Entegrasyon testleri gerçek PostgreSQL kullanır. Ayrı bir test ortamında `finbudget_automated_test` veritabanını oluşturun ve [rolleri hazırlayın](database-roles.md). Test aracı veritabanını kendisi oluşturmaz. İlk çalıştırmadan önce test veritabanında geçişleri tamamlayın ve [yetkileri uygulayıp doğrulayın](database-roles.md#yetkileri-uygulama-ve-doğrulama). Üretim ayarlarının bulunmadığı ayrı bir terminal kullanın.
 
 ```powershell
+if ($env:FINBUDGET_MANAGED_HOST) { throw "Yönetilen sunucu ayarlarını içermeyen bir terminal kullanın." }
+$previousJwt = $env:Jwt__Key
 $previousTestConnection = $env:FINBUDGET_TEST_CONNECTION
 $previousTestMigrator = $env:FINBUDGET_TEST_MIGRATIONS_CONNECTION
 try {
+    $env:Jwt__Key = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
     $env:FINBUDGET_TEST_CONNECTION = "Host=127.0.0.1;Database=finbudget_automated_test;Username=finbudget_runtime;Password=YOUR_TEST_RUNTIME_PASSWORD"
     $env:FINBUDGET_TEST_MIGRATIONS_CONNECTION = "Host=127.0.0.1;Database=finbudget_automated_test;Username=finbudget_migrator;Password=YOUR_TEST_MIGRATOR_PASSWORD"
     .\tools\run-integration-tests.ps1
@@ -125,12 +128,13 @@ try {
     }
 }
 finally {
+    $env:Jwt__Key = $previousJwt
     $env:FINBUDGET_TEST_CONNECTION = $previousTestConnection
     $env:FINBUDGET_TEST_MIGRATIONS_CONNECTION = $previousTestMigrator
 }
 ```
 
-İki bağlantı da aynı sunucuyu ve portu kullanmalıdır. Sunucu yalnızca `localhost` veya `127.0.0.1` olabilir. Bağlantı bilgileri verilmezse araç yerel User Secrets ayarlarını kullanarak veritabanı adını değiştirir. API hesabına tablo değiştirme yetkisi vermeyin.
+İki bağlantı da aynı sunucuyu ve portu kullanmalıdır. Sunucu yalnızca `localhost` veya `127.0.0.1` olabilir. İki bağlantıyı da açıkça belirtin. Araç yetki betiklerini çalıştırmaz. Geçiş bağlantısı eksikse kısıtlı API hesabıyla güncelleme başarısız olabilir. API hesabına tablo değiştirme yetkisi vermeyin.
 
 xUnit testleri kullanıcı erişimini, tutarları, raporları ve ödeme işlemlerini kontrol eder. Aynı anda gelen ödemeler, başarısız işlemlerin geri alınması ve ay sonu hesapları da test edilir.
 
@@ -153,6 +157,6 @@ docker compose -f compose.yaml -f compose.tls.yaml up -d --build proxy
 
 Varsayılan olarak yalnızca NGINX, `127.0.0.1:443` üzerinden bağlantı alır. Yerel testlerde bu ayarı koruyun. Dış erişim için `FINBUDGET_TLS_BIND` ile ağ adresini seçin, yalnızca TCP 443’e izin verin ve erişimi başka bir bilgisayardan doğrulayın.
 
-API yalnızca tanımlı NGINX adresinden gelen HTTPS isteklerini kabul eder. Bu ağlara başka hizmet bağlamayın. İletilen başlıkları otomatik işleme özelliğini açmayın. Bu kurulumda istek sayısını sınırlamak için istemcinin IP adresi kullanılamaz.
+API yalnızca tanımlı NGINX adresinden gelen HTTPS isteklerini kabul eder. Bu ağlara başka hizmet bağlamayın. İletilen başlıkları otomatik işleme özelliğini açmayın. NGINX, istemciden gelen `X-Real-IP` değerinin üzerine bağlantı adresini yazar. API yalnızca doğrulanmış vekilden gelen bu bilgiyi belirli istekleri sınırlamak için kullanır.
 
 Compose her hizmete kendi `FINBUDGET_DB_PASSWORD` değerini verir. Yerel User Secrets kullanımında bu değişkeni boş bırakın. Ayrıntılar için [parola ve anahtar yönetimine](secret-management.md) ve [HTTPS testine](../tools/test-publication.sh) bakın.

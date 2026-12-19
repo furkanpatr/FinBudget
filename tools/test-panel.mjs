@@ -19,7 +19,33 @@ async function scenario() {
     let selected, registered = false;
     let mockScore = {score:70,onTimePayments:1,latePayments:1,postponements:0,overduePayments:0};
     const changes = [];
+    const pushCalls = [], sectionCounts=[];
+    const fakeSub = {endpoint:'https://web.push.apple.com/Q-illustrative-only-test-subscription',unsubscribe:async()=>true};
+    const registrations=[];
+    let permissionRequests=0;
+    Object.defineProperty(window,'Notification',{value:{permission:'default',requestPermission:async()=>{permissionRequests++;return 'granted';}}});
+    Object.defineProperty(window,'PushManager',{value:class {}});
+    Object.defineProperty(navigator,'serviceWorker',{value:{
+        getRegistration:async()=>null,register:async(url,{scope})=>{
+            registrations.push({url,scope});
+            return {active:{state:'activated'},
+                pushManager:{getSubscription:async()=>null,subscribe:async options=>{
+                    check(options.userVisibleOnly && options.applicationServerKey.length===65,'push options');
+                    return fakeSub;
+                }}};
+        }
+    }});
     window.fetch = async (path, init) => {
+        if (path==='/api/usage/view') {
+            sectionCounts.push(init);
+            return new Response(null,{status:204});
+        }
+        if (path==='/api/push/key') return Response.json({publicKey:'A'.repeat(87)});
+        if (path==='/api/push/test') {
+            check(!init.headers.Authorization,'no login for test');
+            pushCalls.push(JSON.parse(init.body).endpoint);
+            return new Response(null,{status:202});
+        }
         if (path==='/api/auth/register') {
             const body = JSON.parse(init.body);
             registered = body.name==='Test' && body.surname==='User' && body.phone==='0000000000';
@@ -53,6 +79,8 @@ async function scenario() {
             return Response.json({...createDemo(selected)('dashboard?month='+selected,'GET'),incomeCategories:rows,expenseCategories:[{id:7,name:'Kira'},{id:8,name:'Yemek'}],
                 paymentMethods:[{id:1,name:'Nakit'},{id:3,name:'Kredi Kartı'}],income:posts.length*100});
         }
+        if (path==='/api/recurring-payments/process-due?automaticOnly=true' && init.method==='POST')
+            return Response.json({createdCount:0});
         if (path==='/api/accounts') return Response.json(rows);
         if (path==='/api/cards') return Response.json([{id:9,name:'Kart'}]);
         if (path==='/api/expense-imports/preview') {
@@ -65,9 +93,12 @@ async function scenario() {
             check(data.token==='original','revision');
             return Response.json({rows:[{...row,...data,token:'revised'}]});
         }
-        if (path==='/api/future-payments' && init.method==='GET') return Response.json([plan]);
-        if (path==='/api/future-payments/history' || path==='/api/recurring-payments' && init.method==='GET') return Response.json([]);
-        if (path==='/api/expenses' && init.method==='GET') return Response.json([{...plan,date:today,id:55,place:'Market'}]);
+        if (path==='/api/future-payments?status=pending' || path==='/api/future-payments?status=pending&limit=51&offset=0') return Response.json([plan]);
+        if (path==='/api/future-payments?status=paid&limit=51&offset=0') return Response.json(
+            Array.from({length:51},(_,i)=>({...plan,id:100+i,status:'paid'})));
+        if (path==='/api/future-payments?status=paid&limit=51&offset=50') return Response.json([{...plan,id:150,status:'paid'}]);
+        if (path==='/api/future-payments/history?limit=51&offset=0' || path==='/api/recurring-payments' && init.method==='GET') return Response.json([]);
+        if (path==='/api/expenses?amount='+plan.amount && init.method==='GET') return Response.json([{...plan,date:today,id:55,place:'Market'}]);
         if (!['/api/incomes','/api/expenses'].includes(path)) {
             mutations.push({path,...JSON.parse(init.body)});
             return Response.json({rows:[{created:true,futurePaymentId:42}]});
@@ -96,11 +127,29 @@ async function scenario() {
     check(!$('actions').hidden && !$('demoNote').hidden,'demo');
     $('addAction').click();
     check($('importHint').innerText.includes('Kayıt sonrası'),'upload hint');
+    const upload=$('importFile').getBoundingClientRect();
+    check(upload.width>0 && upload.top>=0 && upload.bottom<=innerHeight &&
+        $('importFile').innerText.includes('PNG') && $('importFile').innerText.includes('PDF'),'visible import');
     $('importFile').click();
     check(flow.open && workspace.textContent.includes('PDF') && workspace.textContent.includes('PNG') && !workspace.querySelector('input[type=file]'),'demo import gate');
     $('flowClose').click();
     check(!document.querySelector('.distribution,.rose') && !$('categories'),'distribution removed');
     check($('recent').children.length===6 && $('due').textContent===money(11230),'recent and due');
+    check(monthFigures(0,104,0).rate==='—' && monthFigures(100,125,0).rate==='-%25' &&
+        monthFigures(100,100,0).rate==='%0','savings boundaries');
+    $('monthlySummary').querySelector('summary').click();
+    await tick();
+    const summaryTable = ()=>$('savingDetail').querySelector('table');
+    check(summaryTable().rows[4].cells[2].textContent===$('net').textContent &&
+        summaryTable().rows[3].cells[2].textContent===money(500),'demo monthly shares');
+    check($('monthlySummary').scrollWidth<=$('monthlySummary').clientWidth,'summary width');
+    const previousNet=summaryTable().rows[4].cells[1].textContent;
+    $('prev').click();
+    await tick();
+    check($('net').textContent===previousNet && $('monthlySummary').open,'previous summary');
+    $('refresh').click();
+    await tick();
+    $('monthlySummary').open=false;
     $('bell').click();
     const inbox = $('inbox'), notes = $('alerts');
     check(inbox.matches(':popover-open') && inbox.scrollWidth<=inbox.clientWidth && inbox.getBoundingClientRect().right<=innerWidth,'inbox layout');
@@ -117,6 +166,21 @@ async function scenario() {
     await tick();
     check($('unread').hidden,'read state after refresh');
     const wide = innerWidth>=961;
+    const addRect=$('addAction').getBoundingClientRect();
+    if (innerWidth<=980) check(Math.abs(addRect.left+addRect.width/2-document.documentElement.clientWidth/2)<2 &&
+        addRect.bottom>innerHeight-85 && document.elementFromPoint(innerWidth/2,addRect.top+24)?.closest('#addAction'),'footer add '+JSON.stringify(addRect));
+    $('prev').click();
+    await tick();
+    check($('upcoming').hidden && !$('due').textContent,'historical calendar');
+    await load(shift(current,-7));
+    check($('income').textContent===money(0) && $('expense').textContent===money(0) &&
+        !$('upcoming').getClientRects().length,'empty demo month');
+    $('refresh').click();
+    await tick();
+    check(!$('upcoming').hidden,'current calendar');
+    $('kinds').children[1].click();
+    check($('recent').querySelector('.incoming') && !$('recent').querySelector('.outgoing'),'income only');
+    $('kinds').firstElementChild.click();
     if (wide) {
         $('recent').children[1].click();
         check(!flow.open && $('inspector').textContent.includes('Kitap alışverişi') &&
@@ -128,12 +192,29 @@ async function scenario() {
     $('recent').firstChild.click();
     await tick();
     if (wide) check(!flow.open && $('inspector').textContent.includes(money(1300)),'filtered row');
-    else check(workspace.querySelector('details[open]') && flow.classList.contains('drawer'),'row drawer');
+    else {
+        check(workspace.querySelector('details[open]') && flow.classList.contains('drawer'),'row drawer');
+        check(!/Gelir ekle|Gider ekle/.test(workspace.innerText),'no add in detail');
+        const bar=flow.querySelector('.flowTop');
+        bar.setPointerCapture=()=>{};
+        const move=(event,clientY)=>bar.dispatchEvent(new PointerEvent(event,{pointerId:4,isPrimary:true,clientY,bubbles:true}));
+        move('pointerdown',30);move('pointermove',52);move('pointerup',52);
+        check(flow.open && !flow.style.translate,'short swipe');
+        move('pointerdown',30);move('pointermove',160);move('pointerup',160);
+        check(!flow.open,'dismiss swipe');
+        delete bar.setPointerCapture;
+    }
     $('flowClose').click();
-    $('menuToggle').click();
+    check($('incomeCard').querySelector('svg') && $('expenseCard').querySelector('svg'),'stat icons');
+    if(innerWidth<=980) {
+        const nav=$('sections');
+        check(getComputedStyle(nav).position==='fixed' && Math.abs(nav.getBoundingClientRect().bottom-innerHeight)<2,'bottom menu');
+        check([...nav.children].every(b=>b.getBoundingClientRect().height>=44),'tap targets');
+    }
     const visit = async id=>{
         document.querySelector('[data-target="'+id+'"]').click();
         await tick();
+        check($('stats').hidden===(id!=='panel'),'summary visibility '+id);
         check(document.documentElement.scrollWidth<=innerWidth,'width '+id);
         check(document.querySelector('#sections [aria-current=page]').dataset.target===id,'navigation '+id);
     };
@@ -142,8 +223,42 @@ async function scenario() {
     for (const id of ['budgets','settings','discipline']) {
         await visit(id);
         check(!$('viewBody').textContent.includes('Tekrar dene'),'demo '+id);
+        if (id==='settings') {
+            check(!pushCalls.length,'explicit opt in');
+            // These are simulated browser capabilities, not physical-device delivery.
+            Object.defineProperty(navigator,'userAgent',{configurable:true,value:'iPhone'});
+            Object.defineProperty(navigator,'standalone',{configurable:true,value:false});
+            await visit('settings');
+            check($('browserReminders').textContent.includes('Ana Ekrana Ekle') &&
+                !$('browserReminders').querySelector('button') && !permissionRequests,'Safari install instructions');
+            Object.defineProperty(navigator,'standalone',{configurable:true,value:true});
+            await visit('settings');
+            check(!permissionRequests && !registrations.length,'standalone does not request permission on launch');
+            $('browserReminders').querySelector('button').click();
+            await tick();
+            delete navigator.userAgent;
+            delete navigator.standalone;
+            check(permissionRequests===1 && registrations.length===1 &&
+                registrations[0].scope==='/demo-reminders/' && registrations[0].url==='/push-worker.js?mode=demo' &&
+                pushCalls[0]===fakeSub.endpoint,'isolated demo subscription');
+            check(pushCalls.length===1 && $('browserReminders').textContent.includes('30 saniye sonrasına'),'test scheduled');
+        }
     }
     check($('viewBody').textContent.includes('81 / 100'),'example score');
+    const reason = document.querySelector('.scoreReason');
+    check(reason.textContent.includes('86 → 81') && reason.textContent.includes('Ulaşım · Vadesi geçti')
+        && reason.textContent.includes('−5'),'demo decline');
+    check(document.querySelectorAll('.effectList .effectLine').length===6 &&
+        document.querySelector('.effectList').textContent.includes('70 +20 −9 = 81'),'demo effects');
+    check(reason.scrollWidth<=reason.clientWidth,'mobile score');
+    const scoreDetails=document.querySelector('.effectDetails');
+    if(innerWidth<=760){
+        check(scoreDetails.open,'visible corrections');
+        scoreDetails.querySelector('summary').click();
+        check(!scoreDetails.open,'compact score');
+        scoreDetails.querySelector('summary').click();
+        check(scoreDetails.open,'expanded effects');
+    }
     $('viewBody').querySelector('.primary').click();
     await tick();
     check(document.activeElement===$('upcoming') && !$('overview').hidden,'payments shortcut');
@@ -166,14 +281,69 @@ async function scenario() {
     } else check(workspace.querySelectorAll('details').length===5 && workspace.querySelector('button'),'sample details');
     $('flowClose').click();
     await checkNavigation();
+    await visit('settings');
+    const chooseButton=async (root,label)=>{
+        [...root.querySelectorAll('button')].find(b=>b.textContent===label).click();
+        await tick();
+    };
+    $('themeChoice').value='dark';
+    $('themeChoice').onchange();
+    check(getComputedStyle(document.documentElement).colorScheme==='dark','dark mode');
+    setTheme('light');
+    check(!$('accountControls').textContent.includes('Hesabımı sil'),'demo deletion hidden');
+    await chooseButton($('accountControls'),'Rehberi aç');
+    check(!$('firstSteps').hidden && $('firstSteps').querySelector('details').open,'welcome guide');
+    await chooseButton($('firstSteps'),'Kapat');
+    check($('firstSteps').hidden,'dismiss guide');
+    await visit('settings');
+    await chooseButton($('accountControls'),'Verilerimi indir');
+    check(!workspace.querySelector('input'),'demo never asks password');
+    await chooseButton(workspace,'Dosyaları hazırla');
+    check(workspace.querySelectorAll('a[download]').length===2,'demo export');
+    const example=await api('account/export','POST',{});
+    check(example.demo && example.incomes.length===6,'all demo months');
+    example.expenses[0].place='=1+1';
+    check(transactionCsv(example).includes("'=1+1"),'escape CSV formulas');
+    $('flowClose').click();
+    await chooseButton($('accountControls'),'Demoyu sıfırla');
+    await chooseButton(workspace,'Örnek verilere dön');
+    check(!$('overview').hidden && !$('firstSteps').hidden && !mutations.length,'demo reset');
+    await visit('settings');
+    await visit('budgets');
+    const goalBox=()=>bodyView.querySelector('.goalPanel');
+    check(goalBox().querySelector('progress').max===1500000,'demo goal');
+    await chooseButton(goalBox(),'Hedefi düzenle');
+    workspace.querySelector('input').value='100,55';
+    await chooseButton(workspace,'Kaydet');
+    await tick();
+    check(goalBox().textContent.includes('Hedefe ulaştın'),'goal reached');
+    await chooseButton(goalBox(),'Hedefi düzenle');
+    await chooseButton(workspace,'Hedefi kaldır');
+    await chooseButton(workspace,'Kaldırmayı onayla');
+    await tick();
+    check(!goalBox().querySelector('progress'),'goal cleared');
+    await visit('settings');
+    await chooseButton(bodyView,'Arşivle');
+    await chooseButton(workspace,'Arşivle');
+    const archive=bodyView.querySelector('.archive');
+    check(archive && !archive.open && archive.textContent.includes('Maaş hesabı'),'collapsed archive');
+    archive.querySelector('summary').click();
+    await chooseButton(archive,'Geri al');
+    await chooseButton(workspace,'Geri al');
+    check(!bodyView.querySelector('.archive'),'restored');
+    await visit('panel');
     const prior = $('expense').textContent;
     const priorIncome = $('income').textContent;
+    const priorNet = Number($('net').textContent.replace(/[^0-9]/g,''));
     for (const kind of ['Income','Expense']) {
         $('add'+kind).click();
         await tick();
         const cancel = $('cancel').getBoundingClientRect(), save = $('save').getBoundingClientRect();
         check(getComputedStyle($('cancel')).whiteSpace==='nowrap' && cancel.height===save.height &&
             $('cancel').scrollWidth<=$('cancel').clientWidth && $('editor').scrollWidth<=$('editor').clientWidth,'cancel layout');
+        const dateBox=$('date').getBoundingClientRect();
+        const amountBox=$('amount').getBoundingClientRect();
+        check(Math.abs(dateBox.right-amountBox.right)<2 && Math.abs(dateBox.left-amountBox.left)<2,'date alignment');
         $('amount').value='100,01';
         $('category').value='1';
         if (kind==='Expense') {
@@ -185,8 +355,10 @@ async function scenario() {
         await tick();
         check(!$('editor').open,'save demo '+kind);
     }
+    check($('savingDetail').querySelector('table').rows[4].cells[2].textContent===money((priorNet+6667)/100),'updated savings');
     check($('income').textContent===money(38600.01) && $('expense').textContent!==prior && $('installments').textContent.includes(money(33.34)),'demo money');
     await checkNavigation();
+    check($('savingDetail').querySelector('table').rows[4].cells[2].textContent===money((priorNet+6667)/100),'updated savings');
     check($('income').textContent===money(38600.01) && !posts.length && !changes.length && !mutations.length,'demo isolation');
     $('search').value='Yeni gider';
     $('search').dispatchEvent(new Event('input'));
@@ -218,20 +390,89 @@ async function scenario() {
     await tick();
     check($('income').textContent===priorIncome && $('expense').textContent===prior,'demo reset');
     check(!$('unread').hidden,'demo read reset');
+    const fixed = ()=>$('payments').querySelector('.subscriptions');
+    check(fixed().textContent.includes(money(9900)),'demo monthly total');
+    check(fixed().querySelectorAll('button').length===1 && !fixed().textContent.includes('Abonelik ekle'),'one subscription entry');
+    fixed().querySelector('button').click();
+    await tick();
+    await chooseButton(workspace,'Abonelik ekle');
+    check(!workspace.querySelector('.subscriptionOptions').open,'compact subscription');
+    if(innerWidth<=960){
+        const sticky=workspace.querySelector('.paymentActions');
+        check(getComputedStyle(sticky).position==='sticky' && sticky.getBoundingClientRect().bottom<=innerHeight+1,'sticky save');
+    }
+    const inputs = workspace.querySelectorAll('input[type=text]');
+    inputs[0].value='Müzik';
+    inputs[1].value='49,99';
+    const selects = workspace.querySelectorAll('select');
+    selects[0].value='1';
+    selects[1].value='2';
+    const press = async text=>{
+        const button = [...workspace.querySelectorAll('button')].find(b=>b.textContent===text);
+        check(button,'subscription button '+text);
+        button.click();
+        await tick();
+    };
+    await press('Kaydet');
+    check(fixed().textContent.includes(money(9949.99)) && $('due').textContent===money(11279.99) &&
+        $('expense').textContent===prior,'demo create subscription');
+    fixed().querySelector('button').click();
+    await tick();
+    const music = [...workspace.querySelectorAll('article')].find(a=>a.textContent.includes('Müzik'));
+    [...music.querySelectorAll('button')].find(b=>b.textContent==='Duraklat').click();
+    await tick();
+    await press('Duraklat');
+    check(fixed().textContent.includes(money(9900)),'demo paused total');
+    const planRow=id=>$('payments').querySelector('[data-plan="'+id+'"]');
+    check(planRow(1).classList.contains('overdue'),'late card');
+    await chooseButton(planRow(1),'Ertele');
+    await press('Ertelemeyi onayla');
+    check(planRow(1).textContent.includes('Yarın') && $('score').textContent==='84 / 100','demo postponed');
+    check(!$('alerts').textContent.includes('2 gün gecikti'),'overdue removed');
+    await visit('discipline');
+    await chooseButton($('viewBody'),'Ertelemeyi geri al');
+    await press('Geri almayı onayla');
+    check($('score').textContent==='81 / 100' && planRow(1).classList.contains('overdue'),'undo postponement');
+    await chooseButton($('viewBody'),'Ödeme tarihini gir');
+    const actualDate=workspace.querySelector('input[type=date]');
+    check(actualDate.max===today,'actual date');
+    actualDate.value=shift(today,0,-2);
+    actualDate.dispatchEvent(new Event('change'));
+    await press('Ödemeyi kaydet');
+    check($('score').textContent==='89 / 100' && !planRow(1),'retroactive payment');
+    await visit('panel');
+    await chooseButton(planRow(2),'Ertele');
+    await press('Ertelemeyi onayla');
+    await chooseButton(planRow(2),'Ödendi');
+    await press('Ödemeyi kaydet');
+    check(!planRow(2) && $('score').textContent==='90 / 100' && $('due').textContent===money(10299.99),'demo paid');
+    check($('expense').textContent===money(Number(prior.replace(/[^0-9]/g,''))/100+730+(shift(today,0,-2)>=current?250:0)) && !mutations.length,'demo paid expense');
+    await visit('discipline');
+    check(document.querySelector('.scoreReason.gain .scoreDelta').textContent.includes('+5'),'demo score change');
+    await visit('panel');
     $('logout').click();
     $('toggleRegister').click();
     $('login').elements.namedItem('name').value='Test';
     $('login').elements.surname.value='User';
     $('login').elements.phone.value='0000000000';
     $('login').elements.email.value='test@example.org';
-    $('login').elements.password.value='test123';
+    check($('loginPassword').minLength===12 && $('loginPassword').maxLength===256,'registration password bounds');
+    $('login').elements.password.value='synthetic-test-123';
+    localStorage.setItem('finbudget.alerts.v1.44','{"read":["payment/4/2026-12-19/1"]}');
     $('login').requestSubmit();
     await tick();
+    for(let i=0;i<100 && $('bell').disabled;i++) await tick();
     check(registered && $('registration').disabled && !$('actions').hidden,'registration');
+    check(!$('loginPassword').hasAttribute('maxlength') && $('loginPassword').minLength===1,'legacy login supported');
+    check(localStorage.getItem('finbudget.alerts.v1.44')===null,'legacy alerts removed');
+    check(!sectionCounts.length,'demo analytics excluded');
     check(notes.textContent.includes('Sınır aşıldı') && !notes.textContent.includes('puan düştü'),'budget and account isolation');
     $('bell').click();
     notes.querySelector('.urgent').click();
     await tick();
+    const alerts=JSON.parse(localStorage.getItem('finbudget.alerts.v2.44'));
+    check(alerts.read.length && alerts.read.every(k=>/^[a-f0-9]{64}$/.test(k)) &&
+        !/\d{4}-\d{2}-\d{2}/.test(JSON.stringify(alerts)),'opaque read markers');
     check(activeView==='budgets','open budget');
     await visit('panel');
     check($('score').textContent==='70 / 100','authenticated score');
@@ -240,8 +481,8 @@ async function scenario() {
     for (const [value,label] of [[{message:'empty'},'yeterli'],[null,'alınamadı'],[{...mockScore,score:0},'0 / 100']]) {
         mockScore = value;
         $('refresh').click();
-        await tick();
-        check($('viewBody').textContent.includes(label) && !$('content').hidden,'score state '+label);
+        for(let i=0;i<100 && !$('viewBody').textContent.includes(label);i++) await tick();
+        check($('viewBody').textContent.includes(label) && !$('content').hidden,'score state '+label+' '+$('viewBody').textContent.slice(0,70));
     }
     await visit('panel');
     await checkNavigation();
@@ -283,7 +524,8 @@ async function scenario() {
             $(kind+'Card').click();
             await tick();
             if (wide) {
-                check(!flow.open && $('inspector').querySelector('button'),'inline edit');
+                for (let i=0;i<50 && $('filterBar').hidden && !flow.open;i++) await tick();
+                check(!flow.open && !$('filterBar').hidden && $('inspector').querySelector('button'),'inline edit '+kind);
                 return;
             }
             workspace.querySelector('summary').click();
@@ -353,6 +595,12 @@ async function scenario() {
     const managePlans = ()=>viewClick('Tüm ödemeler');
     mockScore = {...mockScore,score:66};
     await managePlans();
+    await click('Ödenen');
+    check(workspace.querySelectorAll('article').length===50,'first payment page');
+    await click('Sonraki sayfa');
+    check(workspace.querySelectorAll('article').length===1 && workspace.textContent.includes('#150'),'second payment page');
+    await click('Önceki sayfa');
+    await click('Bekleyen');
     await click('Ertele');
     await click('Ertelemeyi onayla');
     check($('score').textContent==='66 / 100','updated score');
@@ -382,7 +630,8 @@ async function scenario() {
     check(workspace.querySelector('input[type=date]'),'agenda shortcut');
     $('flowClose').click();
     await visit('budgets');
-    check($('viewBody').textContent.includes('aşıldı'),'budget spent');
+    check($('viewBody').textContent.includes('aşıldı') &&
+        document.querySelector('progress.overLimit').getAttribute('aria-valuetext').includes('aşıldı'),'budget spent');
     await viewClick('Bütçe ekle');
     workspace.querySelector('select').value='7';
     workspace.querySelector('input').value='250,50';
@@ -392,6 +641,34 @@ async function scenario() {
     await click('Kaldırmayı onayla');
     check(changes.at(-1).method==='DELETE','delete budget');
     await visit('settings');
+    check(sectionCounts.some(r=>r.headers['X-FinBudget-View']==='settings') &&
+        sectionCounts.every(r=>Object.keys(r.headers).length===1 && !r.body && r.credentials==='omit' && r.referrerPolicy==='no-referrer'),'anonymous section counts');
+    $('usageToggle').click();
+    const beforeOptOut=sectionCounts.length;
+    await visit('panel');
+    await visit('settings');
+    check(!$('usageToggle').checked && sectionCounts.length===beforeOptOut,'usage preference');
+    $('usageToggle').click();
+    const originalWrite=Storage.prototype.setItem;
+    try {
+        Storage.prototype.setItem=function(key,value){
+            if (key===usagePreference) throw new DOMException('Storage full','QuotaExceededError');
+            return originalWrite.call(this,key,value);
+        };
+        $('usageToggle').click();
+        check(!usageAllowed() && !$('usageToggle').checked,'privacy fails closed');
+        await visit('panel');
+        await visit('settings');
+        check(sectionCounts.length===beforeOptOut && !$('usageToggle').checked,'no view on write failure');
+        const normalFetch=window.fetch;
+        let preference;
+        try {
+            window.fetch=async (path,init)=>{preference=init.headers['X-FinBudget-Usage'];return Response.json({});};
+            await api('incomes','POST',{},new AbortController().signal);
+        } finally { window.fetch=normalFetch; }
+        check(preference==='off','no action on write failure');
+    } finally { Storage.prototype.setItem=originalWrite; }
+    $('usageToggle').click();
     await viewClick('Kart ekle');
     workspace.querySelector('input').value='Kartım';
     await click('Kaydet');
@@ -402,12 +679,16 @@ async function scenario() {
     await visit('panel');
     $('addIncome').click();
     await tick();
+    check(!$('entryOptions').open,'compact entry');
+    $('entryOptions').open=true;
     $('newSource').click();
     $('sourceName').value='Yeni hesap';
     $('saveSource').click();
     await tick();
     check($('source').value==='11','inline source');
     $('cancel').click();
+    $('logout').click();
+    check(!localStorage.getItem('finbudget.alerts.v2.44'),'clear local alerts on logout');
     document.title='PASS';
 }
 
@@ -415,9 +696,9 @@ const integration = process.argv.includes('--account');
 const asset = name=>readFileSync(new URL('../wwwroot/'+name,import.meta.url),'utf8');
 const files = new Map([
     ['/',asset('index.html').replace('</head>','<script defer src="/test.js"></script></head>')],
-    ['/panel.js',asset('panel.js')],['/panel.css',asset('panel.css')],
-    ...['demo.js','workflow.js','transactions.js','imports.js','payments.js','views.js','notifications.js'].map(file=>['/'+file,asset(file)]),
-    ['/test.js','('+(integration?accountScenario:scenario).toString()+')().catch(error=>document.title=error.message)']
+    ['/panel.js',asset('panel.js')],['/panel.css',asset('panel.css')],['/install.js',asset('install.js')],
+    ...['demo.js','workflow.js','transactions.js','imports.js','payments.js','account.js','views.js','notifications.js','push.js','push-worker.js'].map(file=>['/'+file,asset(file)]),
+    ['/test.js','('+(integration?accountScenario:scenario).toString()+')().catch(error=>document.body.dataset.testFailure=error.message)']
 ]);
 let backend;
 const server = createServer((req,res)=>{
@@ -439,10 +720,11 @@ try {
     if (integration) backend = await isolatedServer();
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const {stdout} = await promisify(execFile)(process.argv[2] || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-        ['--headless','--no-first-run','--window-size='+(process.argv[3] || '1280,900'),'--user-data-dir='+profile,integration?'--virtual-time-budget=60000':'--virtual-time-budget=5000',
+        ['--headless','--no-first-run','--window-size='+(process.argv[3] || '1280,900'),'--user-data-dir='+profile,integration?'--virtual-time-budget=60000':'--virtual-time-budget=15000',
          '--dump-dom','http://127.0.0.1:'+server.address().port+'/'],{timeout:90000,windowsHide:true});
     const title = stdout.match(/<title>(.*?)<\/title>/)?.[1];
-    if (title!=='PASS') throw Error('Panel test failed: '+title);
+    const failure=stdout.match(/data-test-failure="([^"]*)"/)?.[1];
+    if (failure || title!=='PASS') throw Error('Panel test failed: '+(failure || title));
     console.log('Panel PASS');
 } finally {
     backend?.stop();

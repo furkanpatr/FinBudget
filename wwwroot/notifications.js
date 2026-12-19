@@ -3,9 +3,25 @@
 const notifications = (()=>{
     const bell = $('bell'), inbox = $('inbox'), list = $('alerts');
     let storageKey, state, items = [], partial;
+    // v1 used readable payment dates in read markers. Never import those records.
+    function clearLegacy() {
+        try {
+            for (let i=localStorage.length-1;i>=0;i--) {
+                const key=localStorage.key(i);
+                if (key?.startsWith('finbudget.alerts.v1.')) localStorage.removeItem(key);
+            }
+        } catch { /* Retry when storage becomes accessible. */ }
+    }
+    clearLegacy();
+    async function opaqueKey(key) {
+        const data=new TextEncoder().encode(key);
+        const hash=await crypto.subtle.digest('SHA-256',data);
+        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    }
 
     function start(userId) {
-        storageKey = userId ? 'finbudget.alerts.v1.'+userId : null;
+        clearLegacy();
+        storageKey = userId ? 'finbudget.alerts.v2.'+userId : null;
         state = {read:[],score:token?null:86};
         if (!storageKey) return;
         try {
@@ -15,10 +31,14 @@ const notifications = (()=>{
     }
     function save() {
         if (!storageKey) return;
-        try { localStorage.setItem(storageKey,JSON.stringify(state)); }
+        try {
+            const read=state.read.filter(k=>/^[a-f0-9]{64}$/.test(k));
+            localStorage.setItem(storageKey,JSON.stringify({...state,read}));
+        }
         catch { /* Depolama kapalı olsa da panel kullanılabilir. */ }
     }
     function stop() {
+        try { if (storageKey) localStorage.removeItem(storageKey); } catch { /* Storage may be disabled. */ }
         inbox.hidePopover();
         items = [];
         list.replaceChildren();
@@ -27,7 +47,7 @@ const notifications = (()=>{
         bell.setAttribute('aria-label','Bildirimler');
         $('inboxCount').textContent = $('unread').textContent = '';
     }
-    function paymentItems(data,{pending,due}) {
+    function paymentItems(data,{pending,due,upcoming=[]}) {
         const notes = [];
         for (const plan of pending) {
             const date = plan.plannedDate;
@@ -37,17 +57,21 @@ const notifications = (()=>{
             const stage = days<0?'late':days<=1?days:days<=3?3:7;
             const when = days<0 ? -days+' gün gecikti' : days===0?'Bugün son gün':
                 days===1?'Yarın ödenecek':days+' gün kaldı';
-            const category = plan.category || lookup(data.expenseCategories,plan.categoryId);
+            const category = plan.name || plan.category || lookup(data.expenseCategories,plan.categoryId);
             notes.push({
                 key:['payment',plan.id,date,stage].join('/'),
                 type:days<0?'urgent':days===0?'warning':'payment',
                 title:category+' · '+when,detail:money(plan.amount)+' · '+displayDate(date),
-                open:()=>{
-                    goToSection('panel');
-                    const row = $('payments').querySelector('[data-plan="'+plan.id+'"]') || $('upcoming');
-                    row.focus({preventScroll:true});
-                    row.scrollIntoView({block:'center'});
-                }
+                open:()=>openAgenda(plan.id)
+            });
+        }
+        for (const p of upcoming) {
+            const days = (Date.parse(p.nextDueDate)-Date.parse(data.today))/86400000;
+            notes.push({
+                key:['subscription',p.id,p.nextDueDate,days<=1?1:days<=3?3:7].join('/'),
+                type:'payment',title:p.name+' · '+(days===1?'Yarın yenileniyor':days+' gün kaldı'),
+                detail:money(p.amount)+' · Aylık abonelik · '+displayDate(p.nextDueDate),
+                open:()=>startFlow('Abonelikler',data,()=>paymentScreen('Abonelikler'))
             });
         }
         for (const p of due) notes.push({
@@ -78,16 +102,34 @@ const notifications = (()=>{
         }
         return notes;
     }
-    function scoreItems(result) {
-        if (!Number.isInteger(result?.score)) {
-            if (result && !result.failed) state.score = state.previous = null;
-            return [];
+    // Tarayıcıya ödeme adı, tutar veya tarih yazma.
+    function trackScore(result) {
+        if (!Number.isInteger(result.score)) {
+            state.score = state.previous = state.effects = state.baseline = null;
+            save();
+            return;
         }
+        const compact = result.effects?.map(({key,kind,points})=>({key,kind,points}));
         if (state.score!==result.score) {
             state.previous = state.score;
+            state.baseline = !token && !state.effects ? compact?.filter(e=>e.kind!=='overdue') : state.effects;
             state.score = result.score;
         }
-        if (!Number.isInteger(state.previous)) return [];
+        state.effects = compact;
+        save();
+        if (!Number.isInteger(state.previous)) return;
+        result.previous = state.previous;
+        if (!Array.isArray(state.baseline) || !compact) return;
+        const before = new Map(state.baseline.map(e=>[e.key,e]));
+        const now = new Map(compact.map(e=>[e.key,e]));
+        result.changes = [
+            ...state.baseline.filter(e=>now.get(e.key)?.points!==e.points)
+                .map(e=>({...e,removed:true,points:-e.points})),
+            ...result.effects.filter(e=>before.get(e.key)?.points!==e.points)
+        ];
+    }
+    function scoreItems(result) {
+        if (!Number.isInteger(result?.previous)) return [];
         const delta = state.score-state.previous;
         return [{
             key:'score/'+state.previous+'/'+state.score,type:delta>0?'positive':'payment',
@@ -100,8 +142,16 @@ const notifications = (()=>{
         const [score,agenda,budgets] = await Promise.all([scoreTask,agendaTask,
             readView('budget-limits',signal).catch(()=>null)]);
         if (signal.aborted || !state) return;
+        const next = [...(agenda?paymentItems(data,agenda):[]),...budgetItems(data,budgets || []),...scoreItems(score)];
+        if (storageKey && globalThis.crypto?.subtle) {
+            await Promise.all(next.map(async item=>{
+                try { item.key=await opaqueKey(item.key); }
+                catch { /* Raw keys stay in memory only. */ }
+            }));
+        }
+        if (signal.aborted || !state) return;
         partial = !agenda || !budgets || !score || score.failed;
-        items = [...(agenda?paymentItems(data,agenda):[]),...budgetItems(data,budgets || []),...scoreItems(score)];
+        items = next;
         if (!partial) state.read = state.read.filter(key=>items.some(item=>item.key===key));
         save();
         render();
@@ -153,5 +203,5 @@ const notifications = (()=>{
     }
     setInterval(checkDay,60000);
     document.addEventListener('visibilitychange',checkDay);
-    return {start,stop,refresh};
+    return {start,stop,refresh,trackScore,forget:stop};
 })();

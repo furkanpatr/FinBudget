@@ -107,6 +107,7 @@ public static class BudgetLimitEndpoints
                 });
             }
 
+            if (!FinancialDate.Valid(budget.Period)) return FinancialDate.Invalid();
             if (budget.Period.Day != 1)
             {
                 return Results.BadRequest(new
@@ -211,6 +212,7 @@ public static class BudgetLimitEndpoints
                 });
             }
 
+            if (!FinancialDate.Valid(budget.Period)) return FinancialDate.Invalid();
             if (budget.Period.Day != 1)
             {
                 return Results.BadRequest(new

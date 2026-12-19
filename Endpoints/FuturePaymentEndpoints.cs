@@ -55,17 +55,23 @@ public static class FuturePaymentEndpoints
     public static void MapFuturePaymentEndpoints(this WebApplication app)
     {
         app.MapGet("/api/future-payments/history", async (ClaimsPrincipal user, IConfiguration config,
-            HttpResponse response, CancellationToken ct) =>
+            HttpResponse response, CancellationToken ct, int? limit, int? offset) =>
         {
             if (!UserIdHelper.TryGetUserId(user, out var uid)) return Results.Unauthorized();
+            if (!ListPage.Valid(limit, offset)) return ListPage.Invalid();
             response.Headers.CacheControl = "no-store";
             await using var db = new NpgsqlConnection(config.GetConnectionString("DefaultConnection"));
             await db.OpenAsync(ct);
             await using var cmd = new NpgsqlCommand("""
-                SELECT h.future_payment_id, h.action, h.old_planned_date, h.new_planned_date, h.created_at
+                SELECT h.future_payment_id, h.action, h.old_planned_date, h.new_planned_date, h.created_at,
+                       p.category_id, p.amount, r.name
                 FROM future_payment_history h
+                LEFT JOIN future_payments p ON p.id = h.future_payment_id AND p.user_id = h.user_id
+                LEFT JOIN recurring_payments r ON r.id = p.recurring_payment_id AND r.user_id = h.user_id
                 WHERE h.user_id = @uid ORDER BY h.created_at DESC, h.id DESC
+                LIMIT @limit OFFSET @offset
                 """, db);
+            ListPage.Bind(cmd, limit, offset);
             cmd.Parameters.AddWithValue("uid", uid);
             var history = new List<object>();
             await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -75,12 +81,16 @@ public static class FuturePaymentEndpoints
                     action = reader.GetString(1),
                     oldPlannedDate = reader.GetFieldValue<DateOnly>(2),
                     newPlannedDate = reader.IsDBNull(3) ? (DateOnly?)null : reader.GetFieldValue<DateOnly>(3),
-                    createdAt = reader.GetDateTime(4)
+                    createdAt = reader.GetDateTime(4),
+                    categoryId = reader.IsDBNull(5) ? (int?)null : reader.GetInt32(5),
+                    amount = reader.IsDBNull(6) ? (decimal?)null : reader.GetDecimal(6),
+                    name = reader.IsDBNull(7) ? null : reader.GetString(7)
                 });
             return Results.Ok(history);
         }).RequireAuthorization();
 
         app.MapGet("/api/future-payments", async (
+            int? limit, int? offset, string? status,
             IConfiguration configuration,
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory) =>
@@ -90,6 +100,10 @@ public static class FuturePaymentEndpoints
             {
                 return Results.Unauthorized();
             }
+
+            if (!ListPage.Valid(limit, offset)) return ListPage.Invalid();
+            if (status is not (null or "pending" or "paid"))
+                return Results.BadRequest(new { message = "Ödeme durumu pending veya paid olmalıdır." });
 
             try
             {
@@ -111,15 +125,20 @@ public static class FuturePaymentEndpoints
                         status,
                         importance_level,
                         payment_method_id,
-                        (SELECT expense_id FROM payment_expenses WHERE future_payment_id = future_payments.id)
+                        (SELECT expense_id FROM payment_expenses WHERE future_payment_id = future_payments.id),
+                        (SELECT name FROM recurring_payments WHERE id = future_payments.recurring_payment_id AND user_id = @userId),
+                        EXISTS (SELECT FROM future_payment_history WHERE future_payment_id = future_payments.id)
                     FROM future_payments
                     WHERE user_id = @userId
-                    ORDER BY planned_date;
+                      AND (@status IS NULL OR status = @status)
+                    ORDER BY planned_date, id LIMIT @limit OFFSET @offset;
                     """;
 
                 await using var command =
                     new NpgsqlCommand(sql, connection);
 
+                ListPage.Bind(command, limit, offset);
+                command.Parameters.Add("status", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)status ?? DBNull.Value;
                 command.Parameters.AddWithValue("userId", userId);
 
                 await using var reader =
@@ -140,7 +159,9 @@ public static class FuturePaymentEndpoints
                             reader.GetString(5),
                             reader.IsDBNull(6) ? null : reader.GetString(6),
                             reader.GetInt32(7),
-                            reader.IsDBNull(8) ? null : reader.GetInt32(8)
+                            reader.IsDBNull(8) ? null : reader.GetInt32(8),
+                            reader.IsDBNull(9) ? null : reader.GetString(9),
+                            reader.GetBoolean(10)
                         )
                     );
                 }
@@ -202,7 +223,8 @@ public static class FuturePaymentEndpoints
                         status,
                         importance_level,
                         payment_method_id,
-                        (SELECT expense_id FROM payment_expenses WHERE future_payment_id = future_payments.id)
+                        (SELECT expense_id FROM payment_expenses WHERE future_payment_id = future_payments.id),
+                        (SELECT name FROM recurring_payments WHERE id = future_payments.recurring_payment_id AND user_id = @userId)
                     FROM future_payments
                     WHERE id = @id
                       AND user_id = @userId;
@@ -234,7 +256,8 @@ public static class FuturePaymentEndpoints
                     reader.GetString(5),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     reader.GetInt32(7),
-                    reader.IsDBNull(8) ? null : reader.GetInt32(8)
+                    reader.IsDBNull(8) ? null : reader.GetInt32(8),
+                            reader.IsDBNull(9) ? null : reader.GetString(9)
                 );
 
                 return Results.Ok(futurePayment);
@@ -257,6 +280,7 @@ public static class FuturePaymentEndpoints
 
         app.MapPost("/api/future-payments", async (
             FuturePaymentRequest request,
+            HttpRequest httpRequest,
             IConfiguration configuration,
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory) =>
@@ -267,6 +291,7 @@ public static class FuturePaymentEndpoints
                 return Results.Unauthorized();
             }
 
+            if (!FinancialDate.Valid(request.PlannedDate)) return FinancialDate.Invalid();
             if (!Money.IsValid(request.Amount) ||
                 request.CategoryId <= 0 ||
                 request.PaymentMethodId <= 0)
@@ -294,6 +319,9 @@ public static class FuturePaymentEndpoints
                     new NpgsqlConnection(connectionString);
 
                 await connection.OpenAsync();
+                await using var tx = await connection.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+                var creation = new CreateRequest(userId, "/api/future-payments", "Gelecek ödeme başarıyla oluşturuldu");
+                if (await creation.CheckAsync(httpRequest, request, tx) is { } prior) return prior;
 
                 var sql = """
                     INSERT INTO future_payments
@@ -304,7 +332,7 @@ public static class FuturePaymentEndpoints
                     """;
 
                 await using var command =
-                    new NpgsqlCommand(sql, connection);
+                    new NpgsqlCommand(sql, connection, tx);
 
                 command.Parameters.AddWithValue("userId", userId);
                 command.Parameters.AddWithValue("categoryId", request.CategoryId);
@@ -316,14 +344,7 @@ public static class FuturePaymentEndpoints
                 var newId =
                     Convert.ToInt32(await command.ExecuteScalarAsync());
 
-                return Results.Created(
-                    $"/api/future-payments/{newId}",
-                    new
-                    {
-                        id = newId,
-                        message = "Gelecek ödeme başarıyla oluşturuldu"
-                    }
-                );
+                return await creation.CommitAsync(tx, newId);
             }
             catch (PostgresException ex) when (ex.SqlState == "23503")
             {
@@ -497,6 +518,7 @@ public static class FuturePaymentEndpoints
             ClaimsPrincipal user,
             ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
+            if (!FinancialDate.Valid(request.NewPlannedDate)) return FinancialDate.Invalid();
             if (id <= 0) return Results.BadRequest(new { message = "Id geçerli olmalıdır" });
             if (!UserIdHelper.TryGetUserId(user, out var userId)) return Results.Unauthorized();
             try
@@ -532,13 +554,51 @@ public static class FuturePaymentEndpoints
         })
         .RequireAuthorization();
 
+        app.MapPatch("/api/future-payments/{id:int}/undo-postpone/{historyId:int}", async (
+            int id, int historyId, IConfiguration configuration, ClaimsPrincipal user, CancellationToken ct) =>
+        {
+            if (!UserIdHelper.TryGetUserId(user, out var uid)) return Results.Unauthorized();
+            await using var db = new NpgsqlConnection(configuration.GetConnectionString("DefaultConnection"));
+            await db.OpenAsync(ct);
+            await using var tx = await db.BeginTransactionAsync(ct);
+            var plans = await new PaymentService(db, tx, uid).LockAsync([id], ct);
+            if (!plans.TryGetValue(id, out var plan)) return Results.NotFound();
+            if (plan.Paid) return Results.Conflict(new { message = "Ödenmiş planın vadesi değiştirilemez." });
+
+            // Check the exact last event after locking. A retry must never undo an earlier postponement.
+            await using var cmd = new NpgsqlCommand("""
+                WITH undone AS (
+                    INSERT INTO future_payment_history
+                        (future_payment_id,user_id,action,old_planned_date,new_planned_date,importance_level,reverses_id)
+                    SELECT future_payment_id,user_id,'reversed',new_planned_date,old_planned_date,importance_level,id
+                    FROM future_payment_history h
+                    WHERE h.id=@event AND h.user_id=@uid AND h.future_payment_id=@plan
+                      AND h.action='postponed' AND h.new_planned_date=@current
+                      AND h.id=(SELECT max(prev.id) FROM future_payment_history prev
+                                WHERE prev.future_payment_id=@plan AND prev.user_id=@uid AND prev.action='postponed'
+                                  AND NOT EXISTS (SELECT 1 FROM future_payment_history x WHERE x.reverses_id=prev.id))
+                    RETURNING new_planned_date
+                )
+                UPDATE future_payments SET planned_date=undone.new_planned_date
+                FROM undone WHERE id=@plan AND user_id=@uid AND status='pending' AND planned_date=@current
+                """, db, tx);
+            cmd.Parameters.AddWithValue("event", historyId);
+            cmd.Parameters.AddWithValue("plan", id);
+            cmd.Parameters.AddWithValue("uid", uid);
+            cmd.Parameters.AddWithValue("current", plan.Date);
+            if (await cmd.ExecuteNonQueryAsync(ct) != 1)
+                return Results.Conflict(new { message = "Plan değişti. Puanını yenileyip tekrar dene." });
+            await tx.CommitAsync(ct);
+            return Results.Ok(new { message = "Son erteleme geri alındı." });
+        }).RequireAuthorization();
+
         app.MapPatch("/api/future-payments/{id:int}/pay", async (
             int id, PayRequest? request, IConfiguration configuration,
             ClaimsPrincipal user, ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
+            if (request?.Date is DateOnly paidDate && !FinancialDate.Valid(paidDate)) return FinancialDate.Invalid();
             if (id <= 0 || request?.ExistingExpenseId is <= 0 ||
-                request is { ExistingExpenseId: not null, SeparatePurchase: true } ||
-                request?.Date == DateOnly.MinValue)
+                request is { ExistingExpenseId: not null, SeparatePurchase: true })
                 return Results.BadRequest(new { message = "Ödeme bilgilerini kontrol edin." });
             if (!UserIdHelper.TryGetUserId(user, out var userId))
                 return Results.Unauthorized();
@@ -557,6 +617,8 @@ public static class FuturePaymentEndpoints
 
                 var date = request?.Date ?? DateOnly.FromDateTime(
                     TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Istanbul"));
+                if (request?.InstallmentCount is >= 1 and <= 120 && !FinancialDate.Fits(date, request.InstallmentCount.Value))
+                    return FinancialDate.Invalid();
                 var purchase = new PaymentService.Purchase(date, plan.Amount, plan.CategoryId,
                     plan.MethodId, $"Planlı ödeme #{id}", request?.ExistingExpenseId, request?.SeparatePurchase ?? false,
                     new PaymentSource(request?.AccountId, request?.CardId, request?.InstallmentCount));

@@ -48,7 +48,7 @@ internal sealed class PaymentService(NpgsqlConnection db, NpgsqlTransaction tx, 
 
     public async Task<int?> RecordAsync(Plan? plan, Purchase item, bool fromDocument, CancellationToken ct)
     {
-        if (!Money.IsValid(item.Amount) || item.Date == default || item.CategoryId <= 0 || item.MethodId <= 0 ||
+        if (!Money.IsValid(item.Amount) || !FinancialDate.Valid(item.Date) || item.CategoryId <= 0 || item.MethodId <= 0 ||
             (plan != null && (plan.Paid || plan.Date == default || plan.CategoryId != item.CategoryId ||
                 plan.MethodId != item.MethodId || plan.Amount != item.Amount)))
             return null;
@@ -139,7 +139,7 @@ internal sealed class PaymentService(NpgsqlConnection db, NpgsqlTransaction tx, 
 
     public async Task<bool> PostponeAsync(Plan plan, DateOnly newDate, CancellationToken ct)
     {
-        if (plan.Paid || plan.Date == default || newDate <= plan.Date) return false;
+        if (plan.Paid || plan.Date == default || !FinancialDate.Valid(newDate) || newDate <= plan.Date) return false;
         await AddHistoryAsync(plan, newDate, ct);
         await using var update = Command("""
             UPDATE future_payments SET planned_date=@date

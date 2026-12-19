@@ -35,11 +35,12 @@ public class DashboardTests(CustomWebApplicationFactory factory) : IClassFixture
         var html = await client.GetStringAsync("/");
         Assert.Contains("Giriş yap", html);
         Assert.Contains("id=\"showPassword\"", html);
-        foreach (var file in new[] { "panel.js", "workflow.js", "imports.js", "payments.js", "transactions.js", "views.js", "demo.js", "notifications.js" })
+        foreach (var file in new[] { "panel.js", "workflow.js", "imports.js", "payments.js", "account.js", "transactions.js", "views.js", "demo.js", "notifications.js", "push.js" })
         {
             Assert.Contains($"src=\"/{file}", html);
             Assert.Contains("'use strict'", await client.GetStringAsync("/" + file));
         }
+        Assert.Contains("showNotification", await client.GetStringAsync("/push-worker.js"));
         Assert.Contains("@media", await client.GetStringAsync("/panel.css"));
     }
 
@@ -61,6 +62,15 @@ public class DashboardTests(CustomWebApplicationFactory factory) : IClassFixture
         (await client.PostAsJsonAsync("/api/incomes",new { date="2028-02-29", amount=200m, incomeCategoryId=1, accountId })).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/incomes",new { date="2028-03-01", amount=300m, incomeCategoryId=1 })).EnsureSuccessStatusCode();
         async Task<JsonElement[]> Read(string kind) => (await client.GetFromJsonAsync<JsonElement[]>(path+kind))!;
+        const string march = "/api/dashboard?month=2028-03-01&includeTrend=false";
+        var previous = (await client.GetFromJsonAsync<JsonElement>(march)).GetProperty("previousMonth");
+        Assert.Equal(200m,previous.GetProperty("income").GetDecimal());
+        Assert.Equal(33.33m,previous.GetProperty("expense").GetDecimal());
+        Assert.Equal(33.33m,previous.GetProperty("installments").GetDecimal());
+        var january = (await client.GetFromJsonAsync<JsonElement>("/api/dashboard?month=2028-02-01&includeTrend=false"))
+            .GetProperty("previousMonth");
+        Assert.Equal(33.34m,january.GetProperty("expense").GetDecimal());
+        Assert.Equal(0m,january.GetProperty("income").GetDecimal());
         var expense = Assert.Single(await Read("expense"));
         Assert.Equal(33.33m,expense.GetProperty("monthlyAmount").GetDecimal());
         Assert.Equal(100m,expense.GetProperty("amount").GetDecimal());
@@ -70,6 +80,9 @@ public class DashboardTests(CustomWebApplicationFactory factory) : IClassFixture
         Assert.Equal("Test",income.GetProperty("accountName").GetString());
         using var other = factory.CreateClient();
         other.DefaultRequestHeaders.Authorization = new("Bearer", await TestAuthHelper.RegisterAndLoginAsync(other));
+        var empty = (await other.GetFromJsonAsync<JsonElement>(march)).GetProperty("previousMonth");
+        Assert.Equal(0m,empty.GetProperty("income").GetDecimal());
+        Assert.Equal(0m,empty.GetProperty("expense").GetDecimal());
         foreach (var kind in new[]{"expense","income"})
             Assert.Equal("[]",await other.GetStringAsync(path+kind));
         var expensePath = "/api/expenses/"+expense.GetProperty("id").GetInt32();

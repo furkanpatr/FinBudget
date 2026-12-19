@@ -15,25 +15,41 @@ function resetViews() {
     $('score').textContent = $('scoreHint').textContent = '';
     document.title = 'FinBudget · Genel Bakış';
 }
+let agendaReady;
+async function openAgenda(planId) {
+    goToSection('panel');
+    if (month!==current) {
+        await load(current);
+        await agendaReady;
+    }
+    if (month!==current || $('overview').hidden || $('content').hidden) return;
+    const row = planId && $('payments').querySelector('[data-plan="'+planId+'"]') || $('upcoming');
+    row.focus({preventScroll:true});
+    row.scrollIntoView({block:planId?'center':'start'});
+}
 function bindViews(data,signal) {
     viewData = data;
     scoreState = null;
     $('score').textContent = '…';
     $('scoreHint').textContent = 'Hesaplanıyor';
     const score = loadScore(signal);
-    const agenda = renderAgenda(data,signal);
-    notifications.refresh(data,signal,score,agenda);
+    // The rolling calendar belongs to the current month. Notifications stay global.
+    $('upcoming').hidden = month!==current;
+    agendaReady = renderAgenda(data,signal);
+    notifications.refresh(data,signal,score,agendaReady);
     showView(activeView);
 }
 async function loadScore(signal) {
     try {
-        const result = token ? await readView('reports/financial-discipline-score',signal)
-            : {score:81,onTimePayments:4,latePayments:0,postponements:1,overduePayments:1};
+        const result = await readView('reports/financial-discipline-score',signal);
         if (signal.aborted) return;
+        notifications.trackScore(result);
         scoreState = result;
         const available = Number.isInteger(result.score);
         $('score').textContent = available ? result.score+' / 100' : '—';
-        $('scoreHint').textContent = !token?'Örnek puan':available?'Güncel puan ›':'Henüz veri yok';
+        $('scoreHint').textContent = Number.isInteger(result.previous)
+            ? (token?'':'Örnek · ')+signedPoints(result.score-result.previous)+' puan · Neden? ›'
+            : available?'Puan ayrıntıları ›':'Henüz veri yok';
     } catch {
         if (signal.aborted) return;
         scoreState = {failed:true};
@@ -45,7 +61,7 @@ async function loadScore(signal) {
 }
 function goToSection(id) {
     if (!viewData || $('content').inert || $('content').hidden) return;
-    $('menuToggle').setAttribute('aria-expanded','false');
+    if (id!==activeView) countSection(id);
     showView(id);
     $('panel').focus({preventScroll:true});
     window.scrollTo(0,0);
@@ -66,8 +82,11 @@ async function showView(id) {
     }
     document.title = 'FinBudget · '+$('viewTitle').textContent;
     const overview = id==='panel';
+    $('stats').hidden = !overview;
+    $('firstSteps').hidden = !overview || !$('firstSteps').childElementCount;
     $('monthControls').hidden = !(overview || id==='budgets');
-    $('actions').hidden = $('overview').hidden = !overview;
+    $('actions').hidden = false;
+    $('overview').hidden = !overview;
     bodyView.hidden = overview;
     bodyView.replaceChildren();
     if (overview && filterLedger && (!$('filterBar').hidden || $('search').value)) filterLedger(undefined,false);
@@ -80,6 +99,87 @@ async function showView(id) {
     } catch(error) {
         if (!signal.aborted) bodyView.replaceChildren(element('p',error.message),action('Tekrar dene',()=>showView(id)));
     }
+}
+
+const signedPoints = n=>n>0?'+'+n:n<0?'−'+Math.abs(n):'0';
+const effectNames = {onTime:'Zamanında ödendi',late:'Geç ödendi',postponed:'Ertelendi',overdue:'Vadesi geçti'};
+function effectLine(label,points,detail) {
+    const info = block(element('strong',label));
+    if (detail) info.append(element('small',detail));
+    const line = block(info,element('b',signedPoints(points)));
+    line.className = 'effectLine '+(points>0?'gain':'loss');
+    return line;
+}
+function renderEffects(panel,score) {
+    const {effects,previous,changes,rawScore} = score;
+    if (Number.isInteger(previous)) {
+        const delta = score.score-previous;
+        const title = 'Puanın neden '+(delta>0?'yükseldi?':'düştü?');
+        const reason = block(element('h3',title),element('p',
+            (token?'Bu tarayıcıdaki son değişim':'Örnek değişim')+' · '+previous+' → '+score.score));
+        reason.className = 'scoreReason '+(delta>0?'gain':'loss');
+        const badge=element('b',(delta>0?'↑ ':'↓ ')+signedPoints(delta)+' puan');
+        badge.className='scoreDelta';
+        reason.querySelector('h3').append(badge);
+        if (changes?.length) {
+            for (const e of changes) {
+                const label = e.removed ? (e.kind==='overdue'?'Açık gecikme cezası kalktı':
+                    effectNames[e.kind]+' · Artık 90 günlük hesapta yok') : e.label+' · '+effectNames[e.kind];
+                reason.append(effectLine(label,e.points,e.removed?'':displayDate(e.date)));
+            }
+            if (changes.reduce((sum,e)=>sum+e.points,0)!==delta)
+                reason.append(element('p','Net değişime 0–100 puan sınırı uygulandı.'));
+        } else reason.append(element('p','Önceki puanın işlem ayrıntıları bu tarayıcıda yok.'));
+        panel.append(reason);
+    }
+    const positive = effects.reduce((sum,e)=>sum+Math.max(0,e.points),0);
+    const negative = effects.reduce((sum,e)=>sum+Math.min(0,e.points),0);
+    const breakdown = block(
+        element('p','Başlangıç 70'+(positive?' '+signedPoints(positive):'')+(negative?' '+signedPoints(negative):'')+' = '+rawScore+
+            (rawScore===score.score?'':' · Sınır uygulandı → '+score.score)));
+    breakdown.className = 'effectList';
+    let shown = 0;
+    const more = action('Daha fazla göster',show);
+    function show() {
+        more.remove();
+        for (const e of effects.slice(shown,shown+6)) {
+            const when = e.kind==='overdue'?'Vade '+displayDate(e.dueDate):displayDate(e.date)+
+                (e.date===e.dueDate?'':' · Vade '+displayDate(e.dueDate));
+            const line = effectLine(e.label+' · '+effectNames[e.kind],e.points,
+                when+' · '+lookup(priorities,e.priority)+' öncelik');
+            if (e.correctablePlanId) {
+                const label = e.kind==='overdue'?'Ödeme tarihini gir':'Ertelemeyi geri al';
+                const correction = action(label,async()=>{
+                    const signal = request.signal;
+                    const agenda = await agendaReady;
+                    if (signal.aborted || activeView!=='discipline' || flow.open) return;
+                    const plan = agenda?.pending.find(p=>p.id===e.correctablePlanId);
+                    if (!plan) return load(month,'Ödeme listesi yenilendi. Tekrar kontrol et.');
+                    editView(label,viewData,()=>{
+                        if (e.kind==='overdue') return payPlan(plan);
+                        const message = displayDate(plan.plannedDate)+' yerine '+displayDate(e.dueDate)+
+                            ' vadesine dönülecek. Düzeltme geçmişe eklenecek ve puanın yeniden hesaplanacak.'+
+                            (e.dueDate<today?' Ödeme gecikmiş görünecek. Ödediysen gerçek ödeme tarihini gir.':'');
+                        verifyAction(paymentTitle(plan),message,'Geri almayı onayla',async()=>{
+                            await api('future-payments/'+plan.id+'/undo-postpone/'+e.key.slice(1),'PATCH');
+                            completed('Erteleme geri alındı. Vade '+displayDate(e.dueDate)+'.');
+                        });
+                    });
+                });
+                correction.className='correctPayment';
+                line.firstElementChild.append(correction);
+            }
+            breakdown.append(line);
+        }
+        shown+=6;
+        if (shown<effects.length) breakdown.append(more);
+    }
+    show();
+    const details = element('details');
+    details.className = 'effectDetails';
+    details.open = effects.some(e=>e.correctablePlanId) || !matchMedia('(max-width:760px)').matches;
+    details.append(element('summary','Puanı etkileyen işlemler ('+effects.length+')'),breakdown);
+    panel.append(details);
 }
 
 function renderDiscipline() {
@@ -103,14 +203,11 @@ function renderDiscipline() {
             totals.append(block(element('span',label),element('b',count)));
         }
         panel.append(totals);
+        if (score.effects) renderEffects(panel,score);
     } else {
         panel.append(element('p','Henüz yeterli ödeme geçmişi yok. Planlı bir ödeme ödendiğinde, ertelendiğinde veya geciktiğinde puanın oluşur.'));
     }
-    panel.append(action('Ödemelere git',()=>{
-        goToSection('panel');
-        $('upcoming').focus({preventScroll:true});
-        $('upcoming').scrollIntoView({block:'start'});
-    },true));
+    panel.append(action('Ödemelere git',()=>openAgenda(),true));
     const help = element('details');
     help.append(element('summary','Puan nasıl hesaplanır?'),
         element('p','FinBudget puanı 70’ten başlar ve 0–100 aralığında kalır. Etki, ödeme önceliğine göre değişir.'),
@@ -134,9 +231,9 @@ async function renderAgenda(data,signal) {
     const area = $('payments');
     area.textContent = 'Ödemeler yükleniyor…';
     try {
-        const {nodes,pending,due} = await agendaView(data,signal);
+        const {nodes,pending,due,upcoming} = await agendaView(data,signal);
         if (!signal.aborted) area.replaceChildren(...nodes);
-        return {pending,due};
+        return {pending,due,upcoming};
     } catch {
         if (!signal.aborted) area.replaceChildren(element('p','Ödeme takvimi alınamadı.'),
             action('Tekrar dene',()=>load(month)));
@@ -144,37 +241,45 @@ async function renderAgenda(data,signal) {
 }
 
 async function agendaView(data,signal) {
-    const [plans,recurring] = token ? await Promise.all(['future-payments','recurring-payments'].map(p=>readView(p,signal)))
-        : [(data.payments || []).map(p=>({...p,status:'pending',plannedDate:p.date})),[]];
+    const recurring = await readView('recurring-payments',signal);
+    const plans = await readView('future-payments?status=pending',signal);
     const pending = plans.filter(p=>p.status==='pending').sort((a,b)=>a.plannedDate.localeCompare(b.plannedDate));
-    const due = recurring.filter(p=>p.isActive && p.nextDueDate<=data.today);
+    const due = recurring.filter(p=>!p.automatic && p.isActive && p.nextDueDate<=data.today);
+    const upcoming = recurring.filter(p=>p.automatic && p.isActive && p.nextDueDate>data.today &&
+        p.nextDueDate<=shift(data.today,0,7));
     const open = tab=>startFlow('Ödemeleri yönet',data,()=>paymentScreen(tab));
     const toolbar = token ? actions(action('Ödeme planla',()=>editView('Ödemeler',data,()=>planEditor(false)),true),
         action('Düzenli planlar'+(due.length?' · '+due.length+' vadesi geldi':''),()=>open('Düzenli')),
-        action('Tüm ödemeler',()=>open('Bekleyen')),action('Geçmiş',()=>open('Geçmiş'))) : element('p','Ödeme planlama ve erteleme için hesap oluştur.');
+        action('Tüm ödemeler',()=>open('Bekleyen')),action('Geçmiş',()=>open('Geçmiş'))) : element('p');
+    const active = recurring.filter(p=>p.automatic && p.isActive).sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate));
+    const fixed = active.reduce((sum,p)=>sum+Math.round(p.amount*100),0);
+    const summary = block(element('strong','Aylık sabit giderler'),element('b',money(fixed/100)));
+    summary.className = 'sectionTitle';
+    const next = active[0];
+    const subscriptions = block(summary,element('p',next?
+        active.length+' aktif abonelik · Sıradaki '+next.name+' · '+displayDate(next.nextDueDate)+' · '+money(next.amount)
+        :'Aktif aylık aboneliğin yok.'),
+        actions(action('Abonelikler ('+recurring.filter(p=>p.automatic).length+')',()=>open('Abonelikler'))));
+    subscriptions.className = 'subscriptions';
     const schedule = block();
     schedule.className = 'list';
     if (due.length) schedule.append(element('p','Vadesi gelen düzenli planları bekleyen ödemelere eklemek için Düzenli planlar bölümünü aç.'));
     if (!pending.length) schedule.append(element('p','Bekleyen ödemen yok.'));
-    let previous;
     for (const p of pending) {
-        const date = p.plannedDate;
-        if (date!==previous) {
-            const day = element('h3',(date<data.today?'Gecikti · ':date===data.today?'Bugün · ':'')+
-                dateLabel(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
-            if (date<data.today) day.className = 'late';
-            schedule.append(day);
-            previous = date;
-        }
-        const row = block(element('strong',p.category || lookup(data.expenseCategories,p.categoryId)),element('b',money(p.amount)));
-        row.className = 'sectionTitle';
+        const date=p.plannedDate;
+        const when=date<data.today?'Gecikti · '+displayDate(date):date===data.today?'Bugün':
+            date===shift(data.today,0,1)?'Yarın':displayDate(date);
+        const caption=block(element('strong',p.name || p.category || lookup(data.expenseCategories,p.categoryId)),
+            element('small',when));
+        const row=block(caption,element('b',money(p.amount)));
+        row.className='planCard'+(date<data.today?' overdue':date===data.today?' today':'');
         row.dataset.plan = p.id;
         row.tabIndex = -1;
-        if (token) row.append(actions(action('Ertele',()=>editView('Ödemeler',data,()=>postponePlan(p))),
+        row.append(actions(action('Ertele',()=>editView('Ödemeler',data,()=>postponePlan(p))),
             action('Ödendi',()=>editView('Ödemeler',data,()=>payPlan(p)),true)));
         schedule.append(row);
     }
-    return {nodes:[toolbar,schedule],pending,due};
+    return {nodes:[subscriptions,toolbar,schedule],pending,due,upcoming};
 }
 
 async function budgetView(data,signal) {
@@ -202,7 +307,11 @@ async function budgetView(data,signal) {
         meter.value = Math.min(item.spentAmount,item.amount);
         meter.setAttribute('aria-label',name+' harcaması');
         const info = element('b',money(Math.abs(left))+(left<0?' aşıldı':' kaldı'));
-        if (left<0) info.className = 'late';
+        if (left<0) {
+            info.className = 'late';
+            meter.className = 'overLimit';
+            meter.setAttribute('aria-valuetext',info.textContent);
+        }
         const row = element('article');
         row.append(heading(name,info),meter,element('p',money(item.spentAmount)+' harcandı · Sınır '+money(item.amount)));
         row.append(actions(action('Düzenle',()=>edit(item)),action('Kaldır',()=>editView('Bütçeler',data,()=>
@@ -212,13 +321,40 @@ async function budgetView(data,signal) {
             })))));
         nodes.push(row);
     }
+    nodes.push(savingsPanel(data,dashboardFigures(data).net));
     return nodes;
 }
 
+function usageSettings() {
+    const card=element('article');
+    const label=element('label');
+    const toggle=document.createElement('input');
+    toggle.type='checkbox';
+    toggle.id='usageToggle';
+    toggle.checked=usageAllowed();
+    toggle.disabled=privacyRequested();
+    label.append(toggle,' Kullanım istatistiklerine katkıda bulun');
+    const note=element('p',privacyRequested()?'Tarayıcının gizlilik tercihi nedeniyle kapalı.':
+        'Bu tercih yalnızca bu tarayıcıda geçerlidir.');
+    note.setAttribute('role','status');
+    toggle.onchange=()=>{
+        const persisted=setUsagePreference(toggle.checked);
+        toggle.checked=usageAllowed();
+        note.textContent=!persisted?'Tercih kaydedilemedi. İstatistikler bu sayfa açıkken kapalı. Sayfayı yenilediğinde tercihini kontrol et.':
+            toggle.checked?'Bu tarayıcıda açık.':'Bu tarayıcıda kapalı.';
+    };
+    const link=element('a','Gizlilik metni');
+    link.href='/privacy.html';
+    link.target='_blank';
+    link.rel='noopener noreferrer';
+    link.className='privacyLink';
+    card.append(element('h2','Gizlilik'),element('p','Bölüm geçişlerini ve başarılı işlemleri günlük olarak sayıyoruz. İstatistiklere kimliğin, tutarlar ve işlem ayrıntıları eklenmez.'),label,note,link);
+    return card;
+}
 async function settingsView(data,signal) {
     const paths = ['accounts','cards'];
     const groups = await Promise.all(paths.map(path=>readView(path+'?includeArchived=true',signal)));
-    const nodes = [element('p','Yalnızca görünen adları kullan. Kart veya hesap numarası girme.')];
+    const nodes = [element('p','Kart veya hesap numarası yerine yalnızca ad gir.')];
     groups.forEach((items,index)=>{
         const path = paths[index], label = index?'Kart':'Hesap';
         function edit(item) {
@@ -234,9 +370,13 @@ async function settingsView(data,signal) {
         title.append(action(label+' ekle',()=>edit(),true));
         const group = element('article');
         group.append(title);
-        if (!items.length) group.append(element('p','Henüz kayıt yok.'));
+        const archived = items.filter(item=>item.archived).length;
+        const archive = element('details');
+        archive.className = 'archive';
+        archive.append(element('summary','Arşivlenen '+(index?'kartlar':'hesaplar')+' ('+archived+')'));
+        if (archived===items.length) group.append(element('p','Aktif '+(index?'kart':'hesap')+' yok.'));
         for (const item of items) {
-            const row = block(element('b',item.name+(item.archived?' · Arşivde':'')));
+            const row = block(element('b',item.name));
             row.className = 'sectionTitle';
             const toggle = item.archived?'Geri al':'Arşivle';
             row.append(actions(action('Adı değiştir',()=>edit(item)),action(toggle,()=>editView('Ayarlar',data,()=>
@@ -244,9 +384,41 @@ async function settingsView(data,signal) {
                     await api(path+'/'+item.id+'/archive','PATCH',{archived:!item.archived});
                     completed(label+' güncellendi.');
                 })))));
-            group.append(row);
+            (item.archived?archive:group).append(row);
         }
+        if (archived) group.append(archive);
         nodes.push(group);
     });
+    if (token) {
+        const security=element('article');
+        security.id='recoverySettings';
+        security.append(element('h2','Hesap kurtarma'),
+            element('p','Şifreni unutursan hesabına dönebilmek için bir kod oluştur ve güvenli bir yerde sakla.'),
+            action('Kurtarma kodu oluştur',()=>editView('Hesap kurtarma',data,()=>{
+                const password=control('password','',{autocomplete:'current-password'});
+                const form=element('form');
+                const save=element('button','Yeni kod oluştur');
+                save.className='primary';
+                form.append(element('p','Yeni kod önceki kodu geçersiz kılar. Kod yalnızca bir kez gösterilir.'),
+                    field('Mevcut şifre',password),save);
+                form.onsubmit=event=>{
+                    event.preventDefault();
+                    runFlow('Kod oluşturuluyor…',async()=>{
+                        const result=await api('auth/recovery-code','POST',{password:password.value});
+                        const output=element('code',result.code);
+                        output.className='recoveryCode';
+                        page(element('p','Kodu parola yöneticine kaydet. Kimseyle paylaşma.'),output,
+                            action('Kaydettim',closeFlow,true));
+                    });
+                };
+                page(form);
+            })));
+        nodes.push(security);
+    }
+    nodes.push(themeSettings(),accountControls());
+    if (token) nodes.push(usageSettings());
+    const reminders=browserReminders.settings(signal);
+    if (reminders.id) nodes.unshift(reminders);
+    else nodes.push(reminders);
     return nodes;
 }

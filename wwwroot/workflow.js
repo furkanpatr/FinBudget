@@ -65,7 +65,35 @@ function startFlow(title,data,screen) {
     flow.showModal();
     screen();
 }
+let drag;
+function clearDrag() {
+    drag=null;
+    flow.style.removeProperty('translate');
+}
+const dragBar=flow.querySelector('.flowTop');
+dragBar.addEventListener('pointerdown',event=>{
+    if (!flow.classList.contains('drawer') || !event.isPrimary || event.button!==0 ||
+        event.target.closest('button') || session?.busy || !matchMedia('(max-width:960px)').matches) return;
+    drag={id:event.pointerId,y:event.clientY};
+    dragBar.setPointerCapture(event.pointerId);
+});
+dragBar.addEventListener('pointermove',event=>{
+    if (drag?.id===event.pointerId)
+        flow.style.translate='0 '+Math.max(0,event.clientY-drag.y)+'px';
+});
+dragBar.addEventListener('pointerup',event=>{
+    if (drag?.id!==event.pointerId) return;
+    const dismiss=event.clientY-drag.y>=Math.min(90,flow.offsetHeight*.25);
+    clearDrag();
+    if (dismiss && !session?.busy) closeFlow();
+});
+dragBar.addEventListener('lostpointercapture',clearDrag);
+dragBar.addEventListener('pointercancel',clearDrag);
+document.addEventListener('pointerdown',()=>document.documentElement.classList.add('pointerMode'),true);
+document.addEventListener('keydown',()=>document.documentElement.classList.remove('pointerMode'),true);
+
 function closeFlow() {
+    clearDrag();
     session?.controller.abort();
     session = null;
     flow.close();
@@ -84,9 +112,9 @@ function page(...nodes) {
     $('flowError').textContent = '';
     flow.scrollTop = 0;
 }
-function completed(message,date) {
+function completed(message,date,refreshSubscriptions=false) {
     closeFlow();
-    load(date ? date.slice(0,7)+'-01' : month,message);
+    load(date ? date.slice(0,7)+'-01' : month,message,refreshSubscriptions);
 }
 async function runFlow(message,task) {
     const active = session;
@@ -105,25 +133,58 @@ async function runFlow(message,task) {
         }
     }
 }
-async function api(path,method='GET',body,signal=session.controller.signal) {
+// Keep the key on the form, including after a lost response. Reopening creates a new intent.
+function creationKey() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = bytes[6] & 15 | 64;
+    bytes[8] = bytes[8] & 63 | 128;
+    return Array.from(bytes,(n,i)=>([4,6,8,10].includes(i)?'-':'')+n.toString(16).padStart(2,'0')).join('');
+}
+const usagePreference='finbudget.usageDisabled';
+let usageBlockedInMemory=false;
+const privacyRequested=()=>navigator.globalPrivacyControl===true || navigator.doNotTrack==='1';
+function usageAllowed() {
+    try { return !usageBlockedInMemory && !privacyRequested() && localStorage.getItem(usagePreference)!=='1'; }
+    catch { return false; }
+}
+function setUsagePreference(enabled) {
+    usageBlockedInMemory=true;
+    try {
+        if (enabled) localStorage.removeItem(usagePreference);
+        else localStorage.setItem(usagePreference,'1');
+        if ((localStorage.getItem(usagePreference)==='1')===enabled) return false;
+        usageBlockedInMemory=false;
+        return true;
+    } catch { return false; }
+}
+function countSection(section) {
+    if (!token || demoSession || !usageAllowed()) return;
+    fetch('/api/usage/view',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',
+        mode:'same-origin',redirect:'error',cache:'no-store',headers:{'X-FinBudget-View':section}})
+        .catch(()=>{});
+}
+async function api(path,method='GET',body,signal=session.controller.signal,requestKey) {
     signal.throwIfAborted();
     if (demoSession) return demoSession(path,method,body);
     if (!token) throw Error('Lütfen tekrar giriş yap.');
     const headers = {Authorization:'Bearer '+token};
+    if (method!=='GET' && !usageAllowed()) headers['X-FinBudget-Usage']='off';
+    if (requestKey) headers['Idempotency-Key'] = requestKey;
     if (body && !(body instanceof FormData)) {
         headers['Content-Type'] = 'application/json';
         body = JSON.stringify(body);
     }
     let response;
     try {
-        response = await fetch('/api/'+path,{method,body,headers,signal,cache:'no-store'});
+        response = await authenticatedFetch('/api/'+path,{method,body,headers,signal,cache:'no-store'});
     } catch {
         throw Error('Bağlantı kesildi. Tekrar göndermeden önce kayıtları kontrol et.');
     }
     const data = await response.json().catch(()=>null);
     signal.throwIfAborted();
     if (response.status===401) {
-        logout('Oturumun sona erdi. Tekrar giriş yap.');
+        if (headers.Authorization==='Bearer '+token) logout('Oturumun sona erdi. Tekrar giriş yap.');
         throw Error();
     }
     if (!response.ok) {

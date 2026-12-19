@@ -9,5 +9,6 @@ public record RecurringPaymentRequest(
     string Frequency,
     DateOnly NextDueDate,
     string ImportanceLevel,
-    string? Description
+    string? Description,
+    bool Automatic = false
 );

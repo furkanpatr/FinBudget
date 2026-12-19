@@ -91,8 +91,8 @@ public static class DocumentParser
         if (place.Length is < 1 or > 100 || place.Any(char.IsControl) || IsCredit(place) ||
             (!knownDebit && AmbiguousTransfer(place)) ||
             !TryDate(date, out var day) || !TryAmount(amount, out var value) ||
-            !Money.IsValid(value * count) || day < DateOnly.MinValue.AddMonths(number - 1) ||
-            day > DateOnly.MaxValue.AddMonths(number - count))
+            !Money.IsValid(value * count) || day < FinancialDate.First.AddMonths(number - 1) ||
+            day > FinancialDate.Last.AddMonths(number - count))
         {
             Review(result, row);
             return;
