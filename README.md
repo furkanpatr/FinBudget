@@ -1,23 +1,17 @@
 # FinBudget
 
-FinBudget, gelir ve giderlerini, taksitlerini ve yaklaşan ödemelerini tek bir panelde takip edebileceğin açık kaynaklı bir kişisel bütçe uygulamasıdır. Telefon ve bilgisayar tarayıcısında çalışır. Verilerini kendi PostgreSQL sunucunda tutabilirsin.
+Gelir ve giderlerini kaydet, taksitlerin aylık bütçene etkisini gör ve yaklaşan ödemelerini tek panelden takip et. FinBudget, telefon ve bilgisayar tarayıcılarında çalışan açık kaynaklı bir kişisel bütçe uygulamasıdır.
 
-[Kurulum](docs/setup.md) · [Gizlilik](PRIVACY.md) · [API](docs/api.md) · [Katkı](CONTRIBUTING.md) · [MIT lisansı](LICENSE)
+[Cihaz sürümü](docs/device.md) · [Sunucu kurulumu](docs/setup.md) · [API](docs/api.md) · [Gizlilik](PRIVACY.md) · [Katkı](CONTRIBUTING.md) · [MIT lisansı](LICENSE)
 
-## Sunucusuz cihaz sürümü
+## Hangi sürümü seçmelisin?
 
-Yayın öncesinde [başvuru adresini ayarla](docs/device.md#başvuru-kanalı) ve `node tools/check-device.mjs --release` çalıştır. [Telefon ve Cloudflare kontrol listesi](docs/release-checklist.md#cihaz-sürümü) yerel testlerden sonra kalan adımları açıklar.
-
-[Cihaz sürümü](docs/device.md) API veya PostgreSQL gerektirmez. Kayıtlar tarayıcıdaki şifreli kasada tutulur. Yedekleri kendin indirirsin. İlk yükleme için statik dosyaları HTTPS veya localhost üzerinden açman gerekir.
-
-## Sunuculu sürümde ilk deneme
-
-1. [Yerel kurulum veya Docker rehberini](docs/setup.md) izle. Proje ASP.NET Core 10 ve PostgreSQL 18 kullanır. Web paneli API ile birlikte sunulur.
-2. Kurulumuna göre [yerel paneli](http://localhost:5099/) veya [Docker panelini](http://localhost:8080/) aç.
-3. **Örnek paneli incele** düğmesiyle kayıt olmadan dene. Demoda yaptığın değişiklikler sayfayı yenileyince silinir.
-4. Kendi kayıtlarını saklamak için bir hesap oluştur. İlk girişte Ayarlar bölümünden bir kurtarma kodu üret ve güvenli bir yerde sakla.
-
-Bu depo kendi kurulumunu çalıştırmak içindir. Barındırma maliyeti seçtiğin altyapıya bağlıdır.
+| Özellik | Cihaz sürümü | Sunuculu sürüm |
+| --- | --- | --- |
+| Kullanım | Tek cihazda çevrimdışı çalışmak için | Aynı hesaba farklı cihazlardan erişmek için |
+| Kayıt yeri | Tarayıcı profilindeki şifreli kasa | Kendi sunucundaki PostgreSQL veritabanı |
+| Gereksinimler | İlk yüklemede HTTPS veya localhost | ASP.NET Core 10 ve PostgreSQL 18 |
+| Erişim | İlk yüklemeden sonra çevrimdışı | Paneli kullanırken sunucu bağlantısı gerekir |
 
 ## Neler yapabilirsin?
 
@@ -31,15 +25,39 @@ Bu depo kendi kurulumunu çalıştırmak içindir. Barındırma maliyeti seçti�
 
 FinBudget banka hesabına bağlanmaz. Bir ödemeyi tamamlandı olarak işaretlemek para transferi başlatmaz.
 
-## Ana ekrandan kullanım
+## Cihaz sürümünü bilgisayarda dene
 
-HTTPS üzerinden açtığın panelde **Ana ekrana ekle** seçeneğini kullan. iPhone’da Safari’nin Paylaş menüsünü, Android’de Chrome menüsünü de kullanabilirsin. Uygulamayı simgesinden açtığında **Bu cihazda 30 gün açık kal** seçeneği işaretlidir. Paylaşılan cihazlarda kapat. Bütçeyi görüntülemek için internet bağlantısı gerekir.
+Node.js 24 ve Python 3 kuruluysa depo kökünde şu komutları çalıştır.
 
-## Gizlilik
+```sh
+node tools/build-local.mjs
+python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
+```
+
+[Paneli aç](http://127.0.0.1:4173/), çevrimdışı kullanıma hazır mesajını bekle ve kasanı oluştur. Yalnızca `artifacts/local/` klasörünü sun. HTML dosyasını doğrudan açma.
+
+**Kasanı yedekle.** Merkezi parola sıfırlama yoktur. Tarayıcı verilerini silmeden veya cihaz değiştirmeden önce yedeğini indir. [Cihaz rehberi](docs/device.md) mobil kurulumu ve yedekleme adımlarını açıklar.
+
+## Sunuculu sürümde ilk deneme
+
+1. [Yerel kurulum veya Docker rehberini](docs/setup.md) izle. Proje ASP.NET Core 10 ve PostgreSQL 18 kullanır. Web paneli API ile birlikte sunulur.
+2. Kurulumuna göre [yerel paneli](http://localhost:5099/) veya [Docker panelini](http://localhost:8080/) aç.
+3. **Örnek paneli incele** düğmesiyle kayıt olmadan dene. Demoda yaptığın değişiklikler sayfayı yenileyince silinir.
+4. Kendi kayıtlarını saklamak için bir hesap oluştur. İlk girişte Ayarlar bölümünden bir kurtarma kodu üret ve güvenli bir yerde sakla.
+
+Bu depo kendi kurulumunu çalıştırmak içindir. Barındırma maliyeti seçtiğin altyapıya bağlıdır.
+
+### Sunuculu paneli ana ekrana ekle
+
+HTTPS üzerinden açtığın panelde **Ana ekrana ekle** seçeneğini kullan. iPhone’da Safari’nin Paylaş menüsünü, Android’de Chrome menüsünü de kullanabilirsin. Uygulamayı simgesinden açtığında **Bu cihazda 30 gün açık kal** seçeneği işaretlidir. Paylaşılan cihazlarda kapat.
+
+### Sunucuda saklanan veriler
 
 Hesap bilgilerin ve bütçe kayıtların kurulumu işleten sunucuda saklanır. [Gizlilik metni](PRIVACY.md) cihazda kalan verileri, belge aktarımını, bildirimleri ve silme kapsamını açıklar.
 
 ## Geliştirme ve işletim
+
+**Cihaz sürümünü yayımlarken** [başvuru adresini ayarla](docs/device.md#başvuru-kanalı) ve `node tools/check-device.mjs --release` çalıştır. Ardından [telefon ve Cloudflare kontrollerini](docs/release-checklist.md#cihaz-sürümü) tamamla.
 
 - [Kurulum, testler ve HTTPS](docs/setup.md)
 - [Oracle ARM64, PostgreSQL ve DuckDNS kurulumu](docs/oracle.md)
