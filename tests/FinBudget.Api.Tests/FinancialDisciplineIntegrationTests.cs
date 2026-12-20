@@ -326,13 +326,17 @@ public class FinancialDisciplineIntegrationTests
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", token);
 
+        // Keep all four payments on their due date, even when CI uses UTC
+        // or the test crosses midnight in Istanbul.
+        var paymentDay = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Istanbul")).AddDays(-1);
         for (var i = 0; i < 4; i++)
         {
             var request = new
             {
                 categoryId = 1,
                 amount = 500,
-                plannedDate = DateOnly.FromDateTime(DateTime.Today),
+                plannedDate = paymentDay,
                 importanceLevel = "high",
                 paymentMethodId = 1
             };
@@ -353,9 +357,9 @@ public class FinancialDisciplineIntegrationTests
             var futurePaymentId =
                 createJson.GetProperty("id").GetInt32();
 
-            var payResponse = await client.PatchAsync(
+            var payResponse = await client.PatchAsJsonAsync(
                 $"/api/future-payments/{futurePaymentId}/pay",
-                null
+                new { date = paymentDay }
             );
 
             Assert.Equal(
