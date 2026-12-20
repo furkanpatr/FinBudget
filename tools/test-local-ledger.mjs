@@ -13,6 +13,87 @@ let api=createDemo(month,null);
 const reload=()=>{ api=createDemo(month,JSON.parse(JSON.stringify(api.snapshot()))); };
 const save=(path,data,key)=>api(path,'POST',data,key);
 const pending=()=>api('future-payments?status=pending');
+{
+    const [documents,rowIds]=runInNewContext(asset('local-vault.js')+'\n[localDocumentExpenses,localDocumentRowIds]',
+        {TextEncoder,URL,crypto,location:{href:'https://localhost/'}});
+    const id='ab'.repeat(32), other='cd'.repeat(32);
+    const first={row:1,date:month,place:' Market ',amount:325.75,categoryId:1,paymentMethodId:1};
+    const second={...first,row:2,amount:750,place:'Servis'};
+    const [a,b,c]=await rowIds(id,[first,second,first]);
+    assert.notEqual(a,c);
+    assert.equal((await rowIds(id,[second]))[0],b);
+    assert.equal((await rowIds(id,[second,first]))[1],a);
+    let saved=createDemo(month,null).snapshot();
+    const get=async hash=>structuredClone(await documents(createDemo(month,saved),saved,'document-expenses/'+hash,'GET'));
+    const post=async (rows,documentId=id)=>{
+        const ledger=createDemo(month,saved);
+        const ids=await rowIds(documentId.toLowerCase(),rows);
+        rows=rows.map((item,i)=>({rowId:ids[i],...item}));
+        const result=await documents(ledger,saved,'document-expenses','POST',{documentId,rows});
+        saved=JSON.parse(JSON.stringify(ledger.snapshot()));
+        return result.createdCount;
+    };
+    assert.deepEqual(await get(id),{imported:[],existing:[]});
+    await assert.rejects(post([first],'invalid'));
+    await assert.rejects(post([]));
+    await assert.rejects(post(Array(501).fill(first)));
+    await assert.rejects(post([first,{...first,separatePurchase:true}]),/iki kez/);
+    await assert.rejects(post([first,{...first,row:2}]),/aynı tarih/);
+    for(const bad of [{amount:1.005},{amount:0},{date:'2028-02-30'},{categoryId:0},{paymentMethodId:9},{rowId:'bad'},
+        {row:0},{row:1.5},{place:' '},{place:'x'.repeat(101)}])
+        await assert.rejects(post([first,{...second,...bad}]));
+    assert.deepEqual(await get(id),{imported:[],existing:[]});
+    assert.equal(await post([{...first,raw:'secret-document'},second]),2);
+    assert.ok(!JSON.stringify(saved).includes('secret-document'));
+    assert.deepEqual((await get(id)).imported,[a,b]);
+    await assert.rejects(post([{...second,row:1,amount:123.01,rowId:b,separatePurchase:true}]),/zaten/);
+    assert.deepEqual((await get(other)).imported,[]);
+    assert.deepEqual((await get(id)).existing.map(x=>[x.place,x.amount]),[['Market',325.75],['Servis',750]]);
+    await assert.rejects(post([{...first,separatePurchase:true}],id.toUpperCase()),/zaten/);
+    await assert.rejects(post([first],other),/aynı tarih/);
+    assert.equal(await post([{...first,separatePurchase:true}],other),1);
+    assert.equal(await post([{...second,row:3,amount:0.01},{...second,row:4,amount:0.01,separatePurchase:true}]),2);
+    const restored=createDemo(month,saved);
+    const single=createDemo(month,null);
+    for(const item of saved.expenses) {
+        const {amount,place,date,categoryId,paymentMethodId}=item;
+        await single('expenses','POST',{amount,place,date,categoryId,paymentMethodId});
+    }
+    assert.deepEqual(await restored('expenses'),await single('expenses'));
+    await restored('expenses/'+saved.expenses[0].id,'DELETE');
+    saved=restored.snapshot();
+    await assert.rejects(post([{...first,separatePurchase:true}]),/zaten/);
+    saved.requests.push(['expenses/document/'+id+'/1',saved.expenses[0].id]);
+    await assert.rejects(get(id),/eski sürümde/);
+    await assert.rejects(post([second]),/eski sürümde/);
+    assert.equal((await get(other)).imported.length,1);
+}
+{
+    const ledger=createDemo(month,null);
+    const {expenseCategories:out,incomeCategories:inc}=await ledger(dashboard);
+    for(const [rows,old,count] of [
+        [out,['Yemek','Ulaşım','Kira','Fatura','Kişisel','Yatırım'],39],
+        [inc,['Maaş','Freelance','Yatırım','Ek Gelir','Diğer'],17]
+    ]) {
+        assert.equal(rows.length,count);
+        assert.equal(new Set(rows.map(r=>r.id)).size,count);
+        assert.equal(new Set(rows.map(r=>r.name)).size,count);
+        old.forEach((name,i)=>assert.equal(rows.find(r=>r.id===i+1).name,name));
+    }
+    const market=out.find(r=>r.name==='Market').id;
+    const burs=inc.find(r=>r.name==='Burs').id;
+    await ledger('incomes','POST',{amount:450,date:month,incomeCategoryId:burs});
+    await ledger('budget-limits','POST',{amount:200,period:month,categoryId:market});
+    const order={amount:100.01,date:month,installmentCount:1,paymentMethodId:1,categoryId:market};
+    await ledger('expenses','POST',order,'receipt');
+    const restored=createDemo(month,JSON.parse(JSON.stringify(ledger.snapshot())));
+    await restored('expenses','POST',order,'receipt');
+    assert.equal((await restored('incomes'))[0].incomeCategoryId,burs);
+    assert.equal((await restored(dashboard)).income,450);
+    assert.equal((await restored(dashboard)).categories[0].name,'Market');
+    assert.equal((await restored('budget-limits'))[0].spentAmount,100.01);
+    await assert.rejects(restored('expenses','POST',{...order,categoryId:999}));
+}
 assert.ok(createDemo(month)(dashboard,'GET').income>0);
 assert.equal((await api(dashboard)).income,0);
 assert.equal((await api(score)).effects.length,0);

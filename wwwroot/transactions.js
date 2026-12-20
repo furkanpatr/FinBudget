@@ -145,6 +145,7 @@ async function showRecent(data,signal) {
         }));
         if (signal.aborted) return;
         const entries = groups.flat().sort((a,b)=>b.row.displayDate.localeCompare(a.row.displayDate));
+        if(localMode) $('ledger').classList.toggle('emptyLedger',entries.length===0);
         $('expenseCount').textContent = groups[0].length+' işlem';
         $('incomeCount').textContent = groups[1].length+' işlem';
         function updateTargets() {

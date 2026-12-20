@@ -9,8 +9,28 @@ function createDemo(firstMonth, saved) {
         throw Error('Kasa biçimi geçersiz.');
     const state = saved==null ? {} : structuredClone(saved);
     const names = (...labels)=>labels.map((name,index)=>({id:index+1,name}));
-    const expenseCategories = names('Yemek','Ulaşım','Kira','Fatura','Kişisel','Yatırım');
-    const incomeCategories = names('Maaş','Freelance','Yatırım','Ek Gelir','Diğer');
+    // Kayıtlar ve şifreli yedekler kategori kimliğini tutar. Sıralamadan bağımsız tut.
+    const categories=groups=>Object.entries(groups).flatMap(([group,items])=>
+        items.map(([id,name])=>({id,name,group})));
+    const expenseCategories=categories({
+        'Günlük ihtiyaçlar':[[1,'Yemek'],[7,'Market'],[8,'Kafe ve restoran'],[9,'Temizlik']],
+        'Ev ve faturalar':[[3,'Kira'],[10,'Aidat'],[4,'Fatura'],[11,'Elektrik'],[12,'Su'],
+            [13,'Doğal gaz'],[14,'İnternet'],[15,'Telefon'],[16,'Ev eşyası'],[17,'Bakım ve onarım']],
+        'Ulaşım ve araç':[[2,'Ulaşım'],[18,'Yakıt'],[19,'Araç bakımı'],[20,'Otopark ve geçiş']],
+        'Kişisel ve aile':[[5,'Kişisel'],[21,'Giyim'],[22,'Sağlık'],[23,'Eczane'],[24,'Eğitim'],
+            [25,'Çocuk'],[26,'Evcil hayvan'],[27,'Spor']],
+        'Sosyal yaşam':[[28,'Eğlence'],[29,'Tatil ve seyahat'],[30,'Kültür ve hobi'],
+            [31,'Dijital abonelikler'],[32,'Teknoloji'],[33,'Hediye'],[34,'Bağış']],
+        'Finans ve diğer':[[6,'Yatırım'],[35,'Kredi ödemesi'],[36,'Banka masrafları'],
+            [37,'Sigorta'],[38,'Vergi ve harç'],[39,'Diğer']]
+    });
+    const incomeCategories=categories({
+        'Çalışma':[[1,'Maaş'],[2,'Freelance'],[6,'Prim ve ikramiye'],[7,'Fazla mesai'],
+            [8,'Ticari kazanç'],[9,'Emekli aylığı']],
+        'Birikim ve varlıklar':[[3,'Yatırım'],[10,'Kira geliri'],[11,'Faiz'],[12,'Temettü'],[13,'Satış geliri']],
+        'Destek ve diğer':[[14,'Burs'],[15,'Aile desteği'],[16,'Hediye'],[17,'İade'],
+            [4,'Ek Gelir'],[5,'Diğer']]
+    });
     const paymentMethods = names('Nakit','Banka Transferi','Kredi Kartı');
     const {accounts=[],cards=[],incomes=[],expenses=[],budgets=[],recurring=[],pending=[],paid=[],events=[],history=[]}=state;
     const savingsGoals=new Map(state.savingsGoals);

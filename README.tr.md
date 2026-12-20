@@ -26,7 +26,7 @@ Gelir ve giderlerini kaydet, taksitlerin aylık bütçene etkisini gör ve yakla
 | Aylık bütçe | Gelir ve giderleri kaydet, kategori sınırları ve birikim hedefi belirle. |
 | Ödeme takvimi | Tek seferlik ve düzenli ödemeleri planla, ertele, ödenmiş olarak işaretle ve geçmişi incele. |
 | Taksitler | [Hesap ve kartlarına](docs/installments.md) ad ver, alışverişi aylara dağıt. Kart numarası girmen gerekmez. |
-| Belge aktarımı | [Fiş veya ekstreyi](docs/expense-imports.md) önizle, satırları düzelt ve seçtiklerini gider olarak kaydet. |
+| Belge aktarımı | Fiş, fatura ve ekstrelerini [cihazında oku](docs/device.md#ekstre-fiş-ve-fatura). Giderleri kontrol edip seçtiklerini kaydet. [Sunuculu sürüm](docs/expense-imports.md) CSV de destekler. |
 | Hesap yönetimi | Verilerini JSON, gelir ve giderlerini CSV olarak indir veya hesabını sil. |
 
 FinBudget banka hesabına bağlanmaz. Bir ödemeyi tamamlandı olarak işaretlemek para transferi başlatmaz.
@@ -36,6 +36,7 @@ FinBudget banka hesabına bağlanmaz. Bir ödemeyi tamamlandı olarak işaretlem
 Node.js 24 ve Python 3 kuruluysa depo kökünde şu komutları çalıştır.
 
 ```sh
+npm ci --prefix tools/document-libs --ignore-scripts --omit=optional
 node tools/build-local.mjs
 python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 ```

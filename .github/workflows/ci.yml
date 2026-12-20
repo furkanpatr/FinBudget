@@ -23,6 +23,8 @@ jobs:
           node-version: 24
       - name: Verify local ledger and offline package
         run: |
+          npm ci --prefix tools/document-libs --ignore-scripts --omit=optional
+          node tools/test-document-parser.mjs
           node tools/test-local-ledger.mjs
           node tools/build-local.mjs
           node tools/test-local-build.mjs

@@ -26,24 +26,34 @@ assert(!html.match(/(?:src|href)="\//));
 const scope = 'https://example.invalid/FinBudget/';
 const listeners = {};
 const cache = new Map();
-let active, offline = false;
+let active, offline = false, interrupted = false, full = false;
 const deleted = [];
 const context = {
     URL,
-    Response,
+    Response, Headers,
     self: {
         registration: {scope},
         clients: {claim() {}},
         addEventListener(event, handler) { listeners[event] = handler; }
     },
     caches: {
+        has: name => name === active,
         async open(name) {
             active ??= name;
             assert.equal(name, active);
-            return {put: (key, value) => cache.set(key, value), match: key => cache.get(key)};
+            return {put: (key, value) => {
+                if (full) throw Error('Quota exceeded');
+                cache.set(key,value);
+            }, match: key => cache.get(key)};
         },
         keys: () => [active, active.replace(/:[a-f0-9]+$/, ':old'), active.replace('FinBudget', 'Other'), 'unrelated'],
-        delete: name => deleted.push(name)
+        delete: name => {
+            deleted.push(name);
+            if (active === name) {
+                cache.clear();
+                active = undefined;
+            }
+        }
     },
     async fetch(url, opts) {
         assert(!offline);
@@ -52,9 +62,10 @@ const context = {
         assert.equal(opts.mode,'same-origin');
         assert.equal(opts.redirect, url.endsWith('.html')?'follow':'error');
         const name = url.slice(scope.length).split('?')[0];
+        if (interrupted && name === 'panel.css') throw Error('Interrupted');
         const data = await read(name);
         assert.equal(opts.integrity, 'sha256-' + createHash('sha256').update(data).digest('base64'));
-        return {ok: true, name};
+        return {ok: true, name, clone() { return {...this}; }};
     }
 };
 runInNewContext((await read('local-worker.js')).toString(), context);
@@ -64,7 +75,19 @@ async function lifecycle(event) {
     assert(ready);
     await ready;
 }
+interrupted = true;
+await assert.rejects(lifecycle('install'), /Interrupted/);
+assert.equal(cache.size,0);
+assert.equal(active,undefined);
+const failedKey=deleted.pop();
+interrupted = false;
 await lifecycle('install');
+assert.equal(failedKey,active);
+interrupted = true;
+await assert.rejects(lifecycle('install'), /Interrupted/);
+assert.deepEqual(deleted,[]);
+assert.ok(cache.has(scope+'document-pdf.js'));
+interrupted = false;
 await lifecycle('activate');
 assert.deepEqual(deleted, [active.replace(/:[a-f0-9]+$/, ':old')]);
 assert.deepEqual([...cache.values()].map(x => x.name).sort(),
@@ -82,6 +105,21 @@ function request(path, method = 'GET') {
     return response;
 }
 assert.equal((await request('./')).name, 'index.html');
+assert.equal((await request('document-pdf.js')).name,'document-pdf.js');
+const missing = 'document-pdf.js';
+assert.ok(cache.delete(scope+missing));
+offline = false;
+full = true;
+assert.equal((await request(missing)).name,missing);
+assert.ok(!cache.has(scope+missing));
+full = false;
+const repaired = await request(missing);
+assert.ok(cache.has(scope+missing));
+assert.notEqual(cache.get(scope+missing),repaired);
+offline = true;
+assert.equal((await request(missing)).name,missing);
+for(const path of ['document-ocr.js','document-pdf-worker.js'])
+    assert.match((await request(path)).headers.get('Content-Security-Policy'),/connect-src 'none'/);
 for(const page of ['privacy','terms']) assert.equal((await request(page)).name,page+'.html');
 for (const match of html.matchAll(/(?:src|href)="(\.\/[^"]+)"/g)) {
     assert((await request(match[1]))?.ok, match[1]);

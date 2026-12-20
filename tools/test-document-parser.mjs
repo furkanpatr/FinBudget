@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+
+const source = readFileSync(new URL('../wwwroot/local-document-parser.js',import.meta.url),'utf8');
+const parser = runInNewContext(source+'\nparseLocalDocument');
+const table=runInNewContext(source+'\nlocalBankTable');
+const parse = (...pages)=>structuredClone(parser(pages));
+function rejected(text) {
+    const {rows,warnings} = parse(text);
+    assert.equal(rows.length,0,text.slice(0,60));
+    assert.ok(warnings.length);
+    assert.ok(!warnings.join('').includes('Gizli'));
+}
+const statement = parse(
+    'DEMO BANKA / Kart ekstresi\n05.12.2026 Yeni Kitabevi 425,50 TL\n09.12.2026 Kent Eczanesi 210,40 TL',
+    '12.12.2026 Kitap iade +60,00 TL\nNet toplam 575,90 TL');
+assert.deepEqual(statement.rows,[
+    {date:'2026-12-05',place:'Yeni Kitabevi',amount:425.5},
+    {date:'2026-12-09',place:'Kent Eczanesi',amount:210.4}
+]);
+assert.ok(statement.warnings.length);
+const receipt = 'DEMO MARKET\nTarih 16.12.2026\nZeytin 180,00 TL\nPeynir 145,75 TL\nNakit 325,75 TL\nTOPLAM *325,75 TL';
+assert.deepEqual(parse(receipt).rows,[{date:'2026-12-16',place:'DEMO MARKET',amount:325.75}]);
+for(const pages of [[receipt,receipt.replace('DEMO MARKET','BAŞKA MARKET')],
+    ['Fatura\nMarket\nFatura Tarihi: 05.03.2026','Firma: Kafe\nÖdenecek Tutar 50,00 TL']]) {
+    const result=parse(...pages);
+    assert.deepEqual(result.rows,[]);
+    assert.match(result.warnings[0],/tek sayfa/);
+}
+assert.deepEqual(parse(receipt,'  ').rows,parse(receipt).rows);
+const shortTotal='Market\nTarih 05.03.2026\nToplam 12,00 TL\nÖdenecek: ';
+assert.deepEqual(parse(shortTotal+'50,00 TL').rows,[{date:'2026-03-05',place:'Market',amount:50}]);
+assert.match(parse(shortTotal+'50,00 TL').warnings[0],/Ödenecek/);
+for(const bad of ['','0,00 TL','50,001 TL','50,00 TL\nÖdenecek: 55,00 TL']) rejected(shortTotal+bad);
+for(const income of ['Maaş Ödemesi','Emekli Maaşı','MAAŞINIZ','Payroll','Salary'])
+    rejected('01.01.2026 '+income+' 100,00 TL');
+const invoice = 'DEMO BİSİKLET\nFATURA F-001\nTarih 18.12.2026\nBakım 600,00 TL\nParça 150,00 TL\nGENEL TOPLAM 750,00 TL';
+assert.deepEqual(parse(invoice).rows,[{date:'2026-12-18',place:'DEMO BİSİKLET',amount:750}]);
+const issued = 'e-Arşiv Fatura\nÖrnek Enerji\nFatura Tarihi: 29/02/2024\nSon Ödeme Tarihi 10.03.2024\nÖdenecek Tutar: 1.204,09 TL';
+assert.deepEqual(parse(issued).rows,[{date:'2024-02-29',place:'Örnek Enerji',amount:1204.09}]);
+const receiptCases=[
+    ['POS FİŞİ\nİş Yeri Adı: Örnek Büfe\nİşlem Tarihi: 05.03.2026\nİşlem Tutarı: (TL) 19,99','Örnek Büfe',19.99],
+    ['BİLGİ FİŞİ\nÖrnek Market\nFiş Tarihi 5.3.2026 11:12\nTOPLAM KDV *5,00\nTOPLAM *301,25\nNAKİT 400,00\nPARA ÜSTÜ 98,75','Örnek Market',301.25],
+    ['Örnek Mutfak\nİşlem Tarihi: 05/03/26\nARA TOPLAM 200,00\nServis 20,00\nGENEL TOPLAM: 220,00 TL\nKredi Kartı 220,00','Örnek Mutfak',220],
+    ['SATIŞ FİŞİ\nÖrnek Yakıt\n05-03-2026 12:10\nLİTRE 40,00\nTOPKDV 75,30\nTOPLAM TUTAR (TL) 1.785,09','Örnek Yakıt',1785.09],
+    ['e-Arşiv Fatura\nSAYIN\nAlıcı Adı\nSatıcı: Örnek Teknik\nFatura Tarihi: 5 Mart 2026\nMal Hizmet Toplam Tutarı 100,00\nToplam İskonto 10,00\nVergiler Dahil Toplam Tutar 108,00\nÖdenecek Tutar 100,50 TRY','Örnek Teknik',100.50],
+    ['Örnek Enerji\nFatura Dönemi 01.02.2026 - 28.02.2026\nFatura Tarihi:\n5.3.2026\nSon Ödeme Tarihi 12.03.2026\nÖDENECEK TUTAR\n₺ 305,05','Örnek Enerji',305.05],
+    ['E-FATURA\nFirma Ünvanı: Örnek İnternet\nDüzenleme Tarihi: 05.03.2026 Son Ödeme Tarihi: 17.03.2026\nKDV Dahil Toplam Tutar: 89,90 TL','Örnek İnternet',89.90],
+    ['Örnek Su\nFatura Kesim Tarihi: 05.03.2026\nİlk Okuma 01.02.2026\nSon Okuma 01.03.2026\nToplam Ödenecek Tutar: 12,01','Örnek Su',12.01],
+    ['E-Arşiv Fatura\nSatıcı\nÖrnek Kitap\nBelge Tarihi 2026-03-05\nVergiler Dahil Toplam Tutar 0,01 TL','Örnek Kitap',.01]
+];
+for(const [body,place,amount] of receiptCases)
+    assert.deepEqual(parse(body).rows,[{date:'2026-03-05',place,amount}],place);
+for(const body of [
+    'Son Ödeme Tarihi 05.03.2026\nÖdenecek Tutar 99,00 TL',
+    'Fatura Dönemi 05.03.2026\nÖdenecek Tutar 99,00 TL',
+    'Fatura Tarihi 05.03.2026\nToplam KDV 99,00 TL',
+    'Fiş Tarihi 05.03.2026\nAra Toplam 90,00\nToplam İndirim 5,00\nNakit 100,00',
+    'Fatura Tarihi 05.03.2026\nGenel Toplam 125,00\nÖdenecek Tutar 99,999 TL',
+    'Fatura Tarihi 05.03.2026\nÖdenecek Tutar 95,00\nÖdenecek Tutar 96,00',
+    'Fatura Tarihi 05.03.2026\nVergiler Dahil Toplam 123,00\nÖdenecek Tutar 0,00 TL',
+    'Fatura Tarihi 05.03.2026\nToplam 110,00\nİPTAL FİŞİ',
+    'Fatura Tarihi 05.03.2026\nÖdenecek Tutar 12,00 EUR',
+    'Fiş Tarihi 05.03.2026\nTOPLAM 999,00\nFiş Tarihi 06.03.2026\nTOPLAM 999,00'
+]) rejected('Gizli Market\n'+body);
+rejected('E-FATURA\nSAYIN\nGizli Alıcı\nFatura Tarihi: 05.03.2026\nÖdenecek Tutar: 125,00');
+rejected('E-FATURA\nAD SOYAD: Gizli Alıcı\nFatura Tarihi: 05.03.2026\nÖdenecek Tutar: 125,00');
+rejected('E-FATURA\nGizli Firma\nFatura Tarihi: 05.03.2026\n05.03.2026 Deneme Hizmeti 499,00 TL');
+rejected('POS FİŞİ\nİş Yeri: Gizli\nİşlem Tarihi: 05.03.2026\nİşlem Tutarı 50,00\nİPTAL');
+assert.match(parse(receiptCases.find(([,place])=>place==='Örnek Teknik')[0]).warnings[0],/Ödenecek tutar/);
+for (const [value,amount] of [['0,01',.01],['-1.234,56 TL',1234.56],['99.999.999,99',99999999.99],['₺ 9,5',9.5],['450',450],['25.02',25.02]]) {
+    assert.deepEqual(parse('29.02.24 Market '+value).rows,[{date:'2024-02-29',place:'Market',amount}]);
+}
+for (const value of ['1,005','0','0,00','1.234','0.001','1,2,3','100000000','999.999.999,00','1.000.00','+15,00','1,23 USD','20,01 45,00','200 300,20']) {
+    rejected('01.01.2026 Gizli '+value);
+}
+for (const name of ['İade','İPTAL','ALACAK','Gelen EFT','KART BORCU ÖDEMESİ','Kredi Kartı Ödeme','Taksit 1/6','3 / 9','USD','Gizli 1111 2222 3333 4444','<script>','Havale','Gelir']) {
+    rejected('01.01.2026 '+name+' 20,01 TL');
+}
+for (const text of ['',receipt+'\nTOPLAM 99,00',receipt+'\n17.12.2026',invoice+'\nİade',invoice.replace('750,00','750,001'),
+    '31.02.2026 Market 22,50','01.01.2026 Gizli İADE 20,00\nTOPLAM 50,00\nİade 20,00',
+    '2027-02-29 Market 0,01','01.01.2026 Market 12,00\n'.repeat(501),'x'.repeat(524289)]) rejected(text);
+assert.equal(parse('2026-01-01 Market 1,00\n'.repeat(500)).rows.length,500);
+const cells=(...values)=>values.map((text,i)=>typeof text==='string'
+    ? {text,x:[10,105,260,350,475][i],width:text.length*5} : text).filter(w=>w?.text);
+const columns={};
+const first=table([
+    cells('İşlem','Açıklama','Tutar','Kalan Borç','ParafPara'),
+    cells('Tarihi','','(TL)','(TL)/Taksit','(TL)'),
+    cells('5 Şubat 2026','Örnek Market',{text:'12.345,67',x:242,width:52},'','1,00'),
+    cells('6.2.2026','Eksik','','','10,00')
+],columns);
+const next=table([cells('07 Mar. 2026','Kitap','12,34','','0,03')],columns);
+assert.deepEqual(parse(first,next).rows,[
+    {date:'2026-02-05',place:'Örnek Market',amount:12345.67},
+    {date:'2026-03-07',place:'Kitap',amount:12.34}
+]);
+assert.deepEqual(parse(table([
+    cells('Tarih','Açıklama','İşlem Tutarı','Bakiye'),
+    cells('18.3.2026','12:17:34 Market','−125,90','3.970,45'),
+    cells('18.3.2026','Maaş','100,00','4.070,45'),
+    cells('18.3.2026','Boş','','4.070,45'),
+    cells('18.3.2026','Gelen EFT','-200,00','3.870,45')
+],{})).rows,[{date:'2026-03-18',place:'Market',amount:125.90}]);
+rejected('İşlem Tarihi Açıklama Tutar (TL) Puan\n15.05.2025 Gizli 300');
+rejected(table([cells('İşlem Tarihi Açıklama Tutar (TL) Puan'),cells('01.05.2026','Market','','90')],{}));
+rejected(table([cells('İşlem Tarihi','Açıklama','Tutar (USD)'),cells('01.05.2026','Market','70')],{}));
+for(const currency of ['CHF','JPY','GBP','CAD','AUD','USD','EUR','€','$','£','¥']) {
+    const heading='Tutar ('+currency+')';
+    rejected('İşlem Tarihi Açıklama '+heading+'\n01.01.2026 Market 100,00');
+    rejected(table([cells('İşlem Tarihi','Açıklama',heading),cells('01.01.2026','Market','100,00')],{}));
+}
+assert.deepEqual(parse(table([
+    cells('İşlem Tarihi','İşlem Açıklaması','TL Tutar','USD Tutar','Bankkart Lira'),
+    cells('01.01.2026','Market','99,99','','1,00'),
+    cells('02.01.2026','Kafe','','10,00','')
+],{})).rows,[{date:'2026-01-01',place:'Market',amount:99.99}]);
+rejected('05 Aralık 2026 Gizli 120,50 45,00');
+rejected('29 Şubat 2025 Gizli 100,00');
+console.log('Local document parser tests passed');

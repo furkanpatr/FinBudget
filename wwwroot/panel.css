@@ -585,7 +585,7 @@ input[type=date],input[type=month]{display:block;box-sizing:border-box;min-width
 .goalPanel progress{width:100%;accent-color:#138367;margin-top:12px}
 .goalPanel strong{font-size:16px;letter-spacing:normal}
 .goalPanel h2{font-size:16px}
-#browserReminders label,#themeChoice{display:grid;gap:5px;margin:10px 0;width:100%;min-width:0}
+#browserReminders label{display:grid;gap:5px;margin:10px 0;width:100%;min-width:0}
 :root{color-scheme:light dark}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -617,3 +617,46 @@ input[type=date],input[type=month]{display:block;box-sizing:border-box;min-width
   #installApp{display:none}
   html{overscroll-behavior-y:contain}
 }
+
+/* Cihaz sürümünde giriş ve ilk kullanım */
+.deviceMode #welcome{display:flex;flex-direction:column;justify-content:center;gap:12px;min-height:calc(100svh - 230px);padding:clamp(16px,4vh,44px) 0}
+.deviceMode #login{width:min(100%,420px);padding:clamp(18px,5vw,32px);box-shadow:0 12px 32px #0b225512}
+.deviceMode #welcome h1{font-size:26px;line-height:1.2;letter-spacing:-.035em;margin:0 0 10px}
+.deviceMode #welcome p{margin:8px 0;font-size:14px;line-height:1.5}
+.deviceMode #welcome :is(.deviceNote,.offlineStatus,#deviceRememberHint){color:light-dark(#465977,#c3cfe3)}
+.deviceMode #login label{margin:14px 0;font-size:14px}
+.deviceMode #login input:not([type=checkbox]){margin-top:5px;min-height:46px;padding:9px 12px;background:light-dark(#f7f9fd,#152035);border-color:light-dark(#ccd6e6,#475977)}
+.deviceMode #login #rememberLabel{margin:0;gap:10px;cursor:pointer}
+.deviceMode #deviceRemember{flex:none;accent-color:#225bd1}
+.deviceMode #login #deviceRememberHint{margin:0 0 8px 31px}
+.deviceMode #login .primary{border:0;background:#225bd1;min-height:48px;margin-top:10px}
+.deviceMode #login .primary:hover{background:#184ab3}
+.deviceMode #restoreVault{width:100%;background:transparent;border:0;color:light-dark(#194cae,#a7caff);margin-top:6px;font-size:15px}
+.deviceMode #restoreVault:hover{text-decoration:underline}
+.deviceMode:has(#welcome:not([hidden])) .legal{font-size:13px;padding:4px 0 max(18px,env(safe-area-inset-bottom))}
+.deviceMode #ledger.emptyLedger :is(#search,#kinds,.columns,#count){display:none}
+.deviceMode #monthlySummary:not([open]) summary::after{margin-left:auto}
+.deviceMode .legal a{font-weight:600;text-decoration:none;color:light-dark(#194cae,#b9d4ff);min-height:44px;padding:12px 8px}
+.deviceMode .legal a:hover,.infoPage a:hover{text-decoration:underline}
+.infoPage{padding:env(safe-area-inset-top) env(safe-area-inset-right) max(22px,env(safe-area-inset-bottom)) env(safe-area-inset-left)}
+.infoPage main{width:min(680px,92%);padding-block:12px}
+.infoPage a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 0;text-decoration:none;font-weight:600;color:light-dark(#194cae,#b9d4ff)}
+.infoPage article{margin:8px 0;padding:clamp(18px,5vw,36px);box-shadow:0 10px 32px #0b22550a}
+.infoPage h1{font-size:clamp(24px,5vw,32px);letter-spacing:-.04em;line-height:1.2}
+.infoPage p{font-size:15px;line-height:1.55;margin-top:10px;color:light-dark(#374964,#d2deef)}
+.infoPage .infoLead{font-size:16px}
+.infoPage details,.infoPage section{border-top:1px solid light-dark(#dae2ef,#3c4961)}
+.infoPage section{margin-top:20px;padding-top:20px}
+.infoPage summary{cursor:pointer;font-weight:600;padding:15px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none}
+.infoPage summary::-webkit-details-marker{display:none}
+.infoPage summary::after{content:'+';font-size:21px;line-height:1;color:light-dark(#194cae,#b9d4ff)}
+.infoPage details[open] summary::after{content:'−'}
+.infoPage details[open] p:first-of-type{margin-top:0}
+.infoPage details[open]{padding-bottom:16px}
+.infoPage .infoJump{margin:4px 0 10px;font-size:15px}
+.infoPage .infoContact{margin-top:8px;border:0;border-radius:16px;background:light-dark(#ecf3ff,#25334b);padding:16px}
+.infoPage #basvuru{scroll-margin-top:28px}
+.infoPage .privacyLink{display:block;text-align:center;font-size:16px;border-radius:12px;background:#225bd1;color:white;margin:14px 0;padding:12px 8px}
+#themeToggle{order:2;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:light-dark(#f2f5fa,#25334b);border-color:light-dark(#e1e8f4,#3c4961);color:light-dark(#234f9c,#ffd477)}
+#themeToggle:hover{background:light-dark(#e2ecff,#344560)}
+#themeToggle[data-next=dark] .sun,#themeToggle[data-next=light] .moon{display:none}

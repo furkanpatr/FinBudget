@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@tesseract.js-data/tur": "1.0.0",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js-core": "6.1.2"
+  }
+}

@@ -146,6 +146,10 @@ function renderMonthlySummary(data,figures) {
     const hasPrevious=previous && (previous.income || previous.expense);
     const {income,expense,net,rate}=figures;
     const empty=!income && !expense;
+    if(localMode) {
+        $('savingRate').hidden=empty;
+        $('savingChange').hidden=empty || !hasPrevious;
+    }
     const rateLabel=$('savingRate');
     rateLabel.textContent=empty?'Henüz işlem yok':income?'Tasarruf oranı '+rate:'Gelir kaydı yok';
     rateLabel.className=net<0?'loss':net>0?'gain':'';
@@ -260,7 +264,8 @@ async function load(selected, confirmation='',refreshSubscriptions=false) {
         const data = await dashboard(selected,pending.signal);
         if (pending.signal.aborted) return;
         render(data);
-        if (!localMode) $('importFile').onclick = ()=>startFlow('Fiş veya ekstre yükle',data,token?importScreen:demoImport);
+        $('importFile').onclick = localMode ? ()=>startFlow('Belge oku',data,localDocumentScreen)
+            : ()=>startFlow('Fiş veya ekstre yükle',data,token?importScreen:demoImport);
         $('addIncome').onclick = ()=>openEntry(false,data);
         $('addExpense').onclick = ()=>openEntry(true,data);
         $('notice').textContent = '';
@@ -286,7 +291,8 @@ function openPanel(identity,userId,newAccount=false) {
     resetViews();
     $('welcome').hidden = true;
     $('identity').textContent = identity;
-    $('logout').hidden = $('panel').hidden = false;
+    $('logout').hidden = localMode;
+    $('panel').hidden = false;
     returnToCurrentMonth();
 }
 function logout(message='') {
@@ -462,9 +468,7 @@ $('editor').oncancel = event=>{
     if (!$('cancel').disabled) closeEntry();
 };
 function options(id, rows, placeholder) {
-    $(id).replaceChildren(...rows.map(row=>new Option(row.name,row.id)));
-    if (placeholder) $(id).prepend(new Option(placeholder,'',true,true));
-    $(id).selectedIndex = 0;
+    fillChoices($(id),rows,placeholder);
 }
 async function openEntry(expense,data,row) {
     const pending = entryRequest = new AbortController();

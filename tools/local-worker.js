@@ -23,11 +23,18 @@ async function loadAsset(url, digest) {
 }
 
 self.addEventListener('install', event => event.waitUntil((async () => {
+    // Reinstalling an identical version must not delete its existing offline copy.
+    const existed = await caches.has(current);
     const cache = await caches.open(current);
-    await Promise.all(Object.entries(assets).map(async ([path, digest]) => {
+    const writes = await Promise.allSettled(Object.entries(assets).map(async ([path, digest]) => {
         const url = absolute(path);
         await cache.put(url, await loadAsset(url, digest));
     }));
+    const failed = writes.find(result => result.status === 'rejected');
+    if (failed) {
+        if (!existed) await caches.delete(current);
+        throw failed.reason;
+    }
 })()));
 
 self.addEventListener('activate', event => event.waitUntil((async () => {
@@ -46,9 +53,20 @@ self.addEventListener('fetch', event => {
     }
     event.respondWith((async () => {
         const cache = await caches.open(current);
-        const hit = await cache.match(url, {ignoreVary: true});
-        if (hit) return hit;
         const path = url.slice(self.registration.scope.length);
-        return loadAsset(url, assets[path]);
+        const hit = await cache.match(url, {ignoreVary: true});
+        const response = hit || await loadAsset(url, assets[path]);
+        if (!hit) {
+            // A quota error must not prevent serving a verified network response.
+            try { await cache.put(url, response.clone()); } catch {}
+        }
+        // Dedicated workers have their own CSP. Apply it even on a plain static host.
+        if (path==='document-ocr.js' || path==='document-pdf-worker.js') {
+            const headers=new Headers(response.headers);
+            const scripts=path==='document-ocr.js'?"'wasm-unsafe-eval'":"'none'";
+            headers.set('Content-Security-Policy',"default-src 'none'; connect-src 'none'; script-src "+scripts);
+            return new Response(response.body,{headers});
+        }
+        return response;
     })());
 });

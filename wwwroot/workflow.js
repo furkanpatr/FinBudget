@@ -40,8 +40,17 @@ function dateField(value,min='0002-01-01') {
     return control('date',value,{min,max:'9998-12-31'});
 }
 function fillChoices(select,rows,placeholder) {
-    select.replaceChildren(...rows.map(r=>new Option(r.name,r.id)));
-    if (placeholder) select.prepend(new Option(placeholder,''));
+    select.replaceChildren();
+    let group;
+    for (const row of rows) {
+        if (row.group && group?.label!==row.group) {
+            group=element('optgroup');
+            group.label=row.group;
+            select.append(group);
+        }
+        (row.group?group:select).append(new Option(row.name,row.id));
+    }
+    if (placeholder) select.prepend(new Option(placeholder,'',true,true));
     select.selectedIndex = 0;
 }
 function choice(rows,value,placeholder) {

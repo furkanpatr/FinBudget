@@ -1,5 +1,64 @@
 'use strict';
 
+// Fingerprint the original candidate before the user edits the form. A new parser
+// may recognize additional rows, so the index in the preview is not an identity.
+async function localDocumentRowIds(documentId,rows) {
+    const counts=new Map(), encoder=new TextEncoder();
+    return Promise.all(rows.map(async ({date,amount,place})=>{
+        const source=JSON.stringify([documentId,date,Math.round(amount*100),
+            place.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('tr-TR')]);
+        const ordinal=(counts.get(source)||0)+1;
+        counts.set(source,ordinal);
+        const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(source+'#'+ordinal));
+        return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+    }));
+}
+
+// Stage every selected row in one private ledger. Only a completed batch reaches commit().
+async function localDocumentExpenses(ledger,saved,path,method,body) {
+    const reading=method==='GET';
+    const documentId=reading ? path.slice('document-expenses/'.length) : body?.documentId;
+    if(typeof documentId!=='string' || !/^[a-f0-9]{64}$/i.test(documentId) ||
+        (reading ? path!=='document-expenses/'+documentId : method!=='POST' || path!=='document-expenses'))
+        throw Error('Belge kimliği geçersiz.');
+    // The existing request log survives edits, deletion, and encrypted backup/restore.
+    const prefix='document/'+documentId.toLowerCase()+'/';
+    const imported=new Set();
+    for(const [key] of saved.requests) {
+        if(!key.startsWith('expenses/'+prefix)) continue;
+        const identity=key.slice(('expenses/'+prefix).length);
+        // Older snapshots only have candidate numbers. Edits and deletion make
+        // it impossible to reconstruct their original source reliably.
+        if(!/^[a-f0-9]{64}$/.test(identity))
+            throw Error('Bu belgeden eski sürümde aktarım yapıldı. Tekrar kaydı önlemek için eksik giderleri elle ekle.');
+        imported.add(identity);
+    }
+    if(reading) return {
+        imported:[...imported],
+        existing:saved.expenses.map(({date,amount,place})=>({date,amount,place}))
+    };
+    if(!Array.isArray(body.rows) || !body.rows.length || body.rows.length>500)
+        throw Error('1–500 satır seç.');
+    const match=({date,amount})=>date+'/'+amount;
+    const seen=new Set(saved.expenses.map(match));
+    const numbers=new Set();
+    for(const item of body.rows) {
+        const {row,rowId,date,amount,place,categoryId,paymentMethodId,separatePurchase}=item ?? {};
+        if(!Number.isSafeInteger(row) || row<1 || typeof rowId!=='string' || !/^[a-f0-9]{64}$/.test(rowId))
+            throw Error('Belge satırı geçersiz.');
+        if(imported.has(rowId) || numbers.has(row)) throw Error(row+'. satır zaten aktarıldı veya iki kez seçildi.');
+        if(typeof place!=='string' || !place.trim() || place.length>100)
+            throw Error(row+'. satır için 1–100 karakterlik bir harcama yeri gir.');
+        if(seen.has(match(item)) && separatePurchase!==true)
+            throw Error(row+'. satır için aynı tarih ve tutarda gider var. Ayrı bir alışveriş olduğunu doğrula.');
+        await ledger('expenses','POST',{date,amount,place:place.trim(),categoryId,paymentMethodId},prefix+rowId);
+        imported.add(rowId);
+        numbers.add(row);
+        seen.add(match(item));
+    }
+    return {createdCount:body.rows.length};
+}
+
 // One immutable encrypted snapshot. Publish the next state only after IndexedDB commits.
 const localVault = (()=>{
     const encoder=new TextEncoder(), aad=encoder.encode('FinBudget/1');
@@ -139,7 +198,7 @@ const localVault = (()=>{
     }
     function enter(password,file,profile='',remember=false) {
         return serialize(async()=>{
-            if(key) throw Error('Önce kasayı kilitle.');
+            if(key) throw Error('Zaten giriş yaptın.');
             if(file) {
                 if(file.size>limit) throw Error('Yedek 24 MiB sınırını aşıyor.');
                 const {json}=await open(await file.text(),password);
@@ -171,7 +230,9 @@ const localVault = (()=>{
             if(!key) throw Error('Kasa kilitli.');
             const saved=JSON.parse(snapshot);
             const ledger=createDemo(current,saved);
-            const result=await ledger(path,method,body,requestKey);
+            const result=path==='document-expenses' || path.startsWith('document-expenses/')
+                ? await localDocumentExpenses(ledger,saved,path,method,body)
+                : await ledger(path,method,body,requestKey);
             const json=JSON.stringify({...ledger.snapshot(),profile:saved.profile});
             if(json!==snapshot) await commit(json,key,JSON.parse(envelope).salt);
             return result;
@@ -189,6 +250,10 @@ const localVault = (()=>{
         await deviceSession('clear');
         db.close();
     }
-    return {init,enter,resume,request,backup,lock,get expires(){return expires;},
+    async function forgetSession() {
+        await deviceSession('clear');
+        expires=0;
+    }
+    return {init,enter,resume,request,backup,lock,forgetSession,get expires(){return expires;},
         get identity(){return JSON.parse(snapshot).profile || 'Bu cihaz';}};
 })();

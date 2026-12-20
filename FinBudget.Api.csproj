@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>e1bca444-a018-43ad-993a-d4064aa3ebe2</UserSecretsId>
+    <!-- Keep device build outputs, preview metadata and local credentials out of the API. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;.secrets/**;.wrangler/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +25,13 @@
     <Content Remove="tools/**/*" />
     <None Remove="tools/**/*" />
   </ItemGroup>
+
+  <Target Name="CheckLocalFileBoundary" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <LocalOnlyFiles Include="@(ResolvedFileToPublish)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.RelativePath)', '^(?i:artifacts|[.]secrets|[.]wrangler)[/\\]'))" />
+    </ItemGroup>
+    <Error Condition="'@(LocalOnlyFiles)' != ''" Text="Local device or preview files cannot be published with the API." />
+  </Target>
 
 
 </Project>

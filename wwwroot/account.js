@@ -168,21 +168,3 @@ function savingsPanel(data,net) {
     } else box.append(element('p','Bu ay gelirinden ne kadarını ayırmak istiyorsun?'));
     return box;
 }
-
-function setTheme(theme) {
-    document.documentElement.dataset.theme=theme;
-    try { localStorage.setItem('finbudget.theme',theme); } catch {}
-}
-try { document.documentElement.dataset.theme=localStorage.getItem('finbudget.theme')||'system'; } catch {}
-function themeSettings() {
-    const theme=element('select');
-    theme.id='themeChoice';
-    theme.add(new Option('Cihaz ayarı','system'));
-    theme.add(new Option('Açık','light'));
-    theme.add(new Option('Koyu','dark'));
-    theme.value=document.documentElement.dataset.theme||'system';
-    theme.onchange=()=>setTheme(theme.value);
-    const box=element('article');
-    box.append(field('Görünüm',theme));
-    return box;
-}

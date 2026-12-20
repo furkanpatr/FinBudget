@@ -25,13 +25,25 @@ if (process.argv.includes('--release') && (!email || /@(?:example\.(?:org|net|co
     throw Error('Yayın için gerçek bir başvuru adresi ayarla.');
 const digest = (data, format = 'base64') => createHash('sha256').update(data).digest(format);
 const scripts = [
-    'install', 'demo', 'panel', 'workflow', 'transactions', 'imports', 'payments',
-    'account', 'views', 'notifications', 'push', 'local-vault', 'local-ui'
+    'install', 'theme', 'demo', 'panel', 'workflow', 'transactions', 'imports', 'payments',
+    'account', 'views', 'notifications', 'push', 'local-vault', 'local-ui', 'local-document-parser', 'local-documents'
 ].map(name => name + '.js');
 
 // Only allow individually reviewed public files. Never walk the project tree.
 const files = new Map();
 const assets = {};
+// All document engines are installed with the app, never from a CDN at read time.
+const library = name => read('tools/document-libs/node_modules/'+name);
+files.set('document-pdf.js',await library('pdfjs-dist/legacy/build/pdf.min.mjs'));
+files.set('document-pdf-worker.js',await library('pdfjs-dist/legacy/build/pdf.worker.min.mjs'));
+const tur=await library('@tesseract.js-data/tur/4.0.0_best_int/tur.traineddata.gz');
+files.set('document-ocr.js',Buffer.concat([
+    await library('tesseract.js-core/tesseract-core-lstm.wasm.js'),
+    Buffer.from('\nconst language="'+tur.toString('base64')+'";\n'),
+    await read('tools/document-ocr.js')
+]));
+files.set('document-licenses.js','/*\n'+await read('tools/document-libs/NOTICE')+'\n'+
+    await library('tesseract.js-core/LICENSE')+'\n*/');
 for (const name of [...scripts, 'panel.css', 'brand.svg', 'apple-touch-icon.png']) {
     const data = await read('wwwroot/' + name);
     files.set(name, data);
@@ -53,7 +65,7 @@ for (const name of ['index', 'terms', 'privacy']) {
         const marker='<!--device-contact-->';
         if (input.split(marker).length!==2) throw Error('Başvuru alanını kontrol et.');
         const contact=email
-            ? '<p>Gizlilik sorularını ve başvurularını <a class="privacyLink" href="mailto:'+email+'">'+email+'</a> adresine gönderebilirsin.</p>'
+            ? '<a class="privacyLink" href="mailto:'+email+'">'+email+'</a>'
             : '<p>Bu deneme kurulumunda iletişim adresi tanımlanmamış.</p>';
         input=input.replace(marker,contact);
     }
@@ -61,12 +73,13 @@ for (const name of ['index', 'terms', 'privacy']) {
         input = input.replace('<section id="welcome">', '<section id="welcome" hidden>')
             .replace('<body>', '<body spellcheck="false" autocorrect="off">')
             .replace('<head>', '<head>\n<meta name="referrer" content="no-referrer">')
-            .replace('</head>', '<script defer src="/local-vault.js"></script>\n<script defer src="/local-ui.js"></script>\n</head>');
+            .replace('</head>', ['local-vault','local-ui','local-document-parser','local-documents']
+                .map(name=>'<script defer src="/'+name+'.js"></script>\n').join('')+'</head>');
         if (!input.includes('<section id="welcome" hidden>') || !input.includes('<form id="login">')) {
             throw new Error('Giriş formunu ve karşılama ekranını kontrol edin.');
         }
     } else {
-        input = input.replace('</head>', '<link rel="icon" href="./brand.svg"></head>');
+        input = input.replace('</head>', '<link rel="icon" href="./brand.svg"><script defer src="./theme.js"></script></head>');
     }
     const html = input.replace(/<meta charset="utf-8">/gi, '')
         .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/gi, '')

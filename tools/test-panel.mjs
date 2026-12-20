@@ -277,15 +277,19 @@ async function scenario() {
     } else check(workspace.querySelectorAll('details').length===5 && workspace.querySelector('button'),'sample details');
     $('flowClose').click();
     await checkNavigation();
+    await visit('panel');
+    setTheme('light');
+    check(!$('themeToggle').hidden,'theme on overview');
+    $('themeToggle').click();
+    check(getComputedStyle(document.documentElement).colorScheme==='dark','dark mode');
+    $('themeToggle').click();
+    check(getComputedStyle(document.documentElement).colorScheme==='light','light mode');
     await visit('settings');
     const chooseButton=async (root,label)=>{
         [...root.querySelectorAll('button')].find(b=>b.textContent===label).click();
         await tick();
     };
-    $('themeChoice').value='dark';
-    $('themeChoice').onchange();
-    check(getComputedStyle(document.documentElement).colorScheme==='dark','dark mode');
-    setTheme('light');
+    check(!$('themeChoice') && $('themeToggle').hidden,'no theme settings');
     check(!$('accountControls').textContent.includes('Hesabımı sil'),'demo deletion hidden');
     await chooseButton($('accountControls'),'Rehberi aç');
     check(!$('firstSteps').hidden && $('firstSteps').querySelector('details').open,'welcome guide');
@@ -665,7 +669,7 @@ const asset = name=>readFileSync(new URL('../wwwroot/'+name,import.meta.url),'ut
 const files = new Map([
     ['/',asset('index.html').replace('</head>','<script defer src="/test.js"></script></head>')],
     ['/panel.js',asset('panel.js')],['/panel.css',asset('panel.css')],['/install.js',asset('install.js')],
-    ...['demo.js','workflow.js','transactions.js','imports.js','payments.js','account.js','views.js','notifications.js','push.js','push-worker.js'].map(file=>['/'+file,asset(file)]),
+    ...['theme.js','demo.js','workflow.js','transactions.js','imports.js','payments.js','account.js','views.js','notifications.js','push.js','push-worker.js'].map(file=>['/'+file,asset(file)]),
     ['/test.js','('+(integration?accountScenario:scenario).toString()+')().catch(error=>document.body.dataset.testFailure=error.message)']
 ]);
 let backend;

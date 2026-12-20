@@ -1,5 +1,7 @@
 # Fiş ve kart ekstresinden gider ekleme
 
+[Cihaz sürümünde ekstre, fiş ve fatura okuma](device.md#ekstre-fiş-ve-fatura) tamamen tarayıcıda çalışır. Aşağıdaki adımlar sunuculu sürüm içindir.
+
 Belgeyi yükleyin, önizlemedeki satırları kontrol edin ve yalnızca kaydetmek istediğiniz işlemleri onaylayın. API dosyayı harici bir hizmete göndermez. Veritabanında belgenin kendisi yerine SHA-256 özeti, satır numarası, kullanıcı ve ilgili kayıtların kimlikleri tutulur.
 
 ## Panelden aktarma

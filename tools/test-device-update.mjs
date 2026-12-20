@@ -17,7 +17,8 @@ export function updateFixture() {
     const files=new Map([['panel.css',css]]);
     for(const name of ['index.html','privacy.html','terms.html']) {
         let html=read(name).replace(/panel\.css\?v=[a-f0-9]+/,sheet);
-        if(name==='privacy.html') html=html.replace(/<h2 id="basvuru">[\s\S]*?(?=<a href="\.\/")/,'');
+        if(name==='privacy.html') html=html.replace(/<section class="infoContact">[\s\S]*?<\/section>/,'')
+            .replace(/<a class="infoJump"[^>]*>[^<]*<\/a>/,'');
         files.set(name,html);
     }
     const assets={};
@@ -74,7 +75,8 @@ export async function exerciseUpdate({fixture,run,send,wait,until,opened,base,ra
     assert.equal(expected.goal,15.29);
     assert.deepEqual(expected.installments,[[33.34],[33.34],[33.33]]);
     assert.equal(expected.budgets[0].spentAmount,33.34);
-    for(const name of ['paid','pending','history','recurring','cards','incomes','expenses'])
+    assert.equal(expected.expenses.length,3);
+    for(const name of ['paid','pending','history','recurring','cards','incomes'])
         assert.equal(expected[name].length,1,name);
     const snapshot=()=>run('localVault.backup().then(b=>b.text())');
     const verify=async(records=expected,ciphertext=raw)=>{
@@ -121,6 +123,13 @@ export async function exerciseUpdate({fixture,run,send,wait,until,opened,base,ra
     assert.equal(finalState.income,345.68);
     assert.equal(finalState.incomes.length,2);
     assert.ok(finalBytes!==raw);
+    // Release the old client outside the worker scope. A navigation racing activation
+    // can still get the old shell, so wait for the registered worker to finish.
+    const activation=new URL('/activation',base).href;
+    await send('Page.navigate',{url:activation});
+    await until(()=>run("location.pathname==='/activation' && document.readyState==='complete'").catch(()=>false));
+    await until(()=>run("navigator.serviceWorker.getRegistration("+JSON.stringify(base)+
+        ").then(r=>!r.waiting && r.active?.state==='activated')"));
     // No static asset may fall back to the network during the cold start.
     fixture.stage='disconnected';
     await send('Page.navigate',{url:'about:blank'});

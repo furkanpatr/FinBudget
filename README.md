@@ -26,7 +26,7 @@ Track income and expenses, see how installment payments affect your monthly budg
 | Plan a monthly budget | Record income and expenses, set spending limits by category, and track savings goals. |
 | Manage bills | Schedule one-time and recurring payments, postpone them, mark them as paid, and review payment history. |
 | Track installments | Name your [accounts and cards](docs/installments.md) and spread a purchase over several months. No card number is required. |
-| Import expenses | Preview a [receipt or statement](docs/expense-imports.md), correct individual entries, and save selected rows as expenses. |
+| Import expenses | Read receipts, invoices and statements [on your device](docs/device.md#ekstre-fiş-ve-fatura). Review and save selected expenses. The [server edition](docs/expense-imports.md) also supports CSV. |
 | Manage your account | Export your data as JSON, download income and expenses as CSV, or delete your account. |
 
 FinBudget does not connect to your bank. Marking a payment as paid only updates your records.
@@ -36,6 +36,7 @@ FinBudget does not connect to your bank. Marking a payment as paid only updates 
 With Node.js 24 and Python 3 installed, run these commands from the repository root.
 
 ```sh
+npm ci --prefix tools/document-libs --ignore-scripts --omit=optional
 node tools/build-local.mjs
 python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 ```

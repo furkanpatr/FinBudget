@@ -5,6 +5,7 @@
 Depo kökünde Node.js 24 ile paketi oluştur. Yerelde denemek için Python 3 ile yalnızca çıktı klasörünü sun.
 
 ```sh
+npm ci --prefix tools/document-libs --ignore-scripts --omit=optional
 node tools/build-local.mjs
 python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 ```
@@ -14,20 +15,30 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 1. İlk açılışta çevrimdışı kullanıma hazır mesajını bekle. Telefonda ana ekrana ekle ve kasanı bu simgeden açılan uygulamada oluştur.
 2. Bir kullanıcı adı ve benzersiz, uzun bir parola seç. Adın şifreli kasanın içinde saklanır. Her tarayıcı profilinde bu adreste tek yerel üyelik bulunur. Giriş için yalnız parola gerekir. Merkezi parola sıfırlama yoktur.
 3. Bağlantıyı kesip aynı adresten tekrar açmayı dene. Varsayılan olarak yeniden açılışta ve beş dakika arka planda kaldıktan sonra kasa parolası istenir.
-4. Yalnız kendi kilitli cihazında **Bu cihazda 30 gün açık kal** seçeneğini kullanabilirsin. Bu seçim tarayıcıda dışa aktarılamayan bir CryptoKey saklar. Cihazına erişen biri de kasayı açabilir. Süre uygulama tarafından cihaz saatine göre denetlenir. **Kilitle** anahtarı siler. Süre dolduğunda ilk kontrolde otomatik açılış kapatılır. Üyelik ve kayıtlar korunur. Yedeklere oturum anahtarı eklenmez.
+4. **Bu cihazda 30 gün boyunca parola sorma** seçeneğini yalnızca kendi kilitli cihazında kullan. Bu seçim tarayıcıda dışa aktarılamayan bir CryptoKey saklar. Cihazına erişen biri de kasayı açabilir. Süre uygulama tarafından cihaz saatine göre denetlenir. **Ayarlar → Otomatik girişi kapat** kayıtlı anahtarı siler. Mevcut oturum devam eder, sonraki açılışta parolan gerekir. Süre dolduğunda ilk kontrolde otomatik açılış kapatılır. Üyelik ve kayıtlar korunur. Yedeklere oturum anahtarı eklenmez.
 
 ## Yedekleme ve geri yükleme
 
 **Ayarlar → Şifreli yedek indir** tüm kasanın bir kopyasını alır. Dosyayı başka bir güvenli ortama taşı. İndirilenler klasörünün bulut eşitlemesini kontrol et. Otomatik yedekleme yoktur. Tarayıcı site verilerini temizlerse, cihaz kaybolursa veya gizli pencere kapanırsa tek kopya kaybolabilir.
 
-**Kilitle → Yedekten geri yükle** ile `.finbudget` dosyasını seç ve o yedeğin parolasını gir. Mevcut kasa varsa önce yedek al. Onaydan sonra içeriğin tamamı değiştirilir, kayıtlar birleştirilmez. Yeni cihazda aynı adımlar ilk ekrandan uygulanır. Sunucudaki hesaplar, PostgreSQL ve JSON dışa aktarımları ayrı kalır.
+**Ayarlar → Yedekten geri yükle** ile `.finbudget` dosyasını seç ve o yedeğin parolasını gir. Geri yükleme ekranını açmak oturumu kapatır. Mevcut kasa varsa önce yedek al. Onaydan sonra içeriğin tamamı değiştirilir, kayıtlar birleştirilmez. Yeni cihazda aynı adımlar ilk ekrandan uygulanır. Sunucudaki hesaplar, PostgreSQL ve JSON dışa aktarımları ayrı kalır.
 
 ## Teknik sınırlar
 
 - Kasa tarayıcı profiline, site adresine (protokol, alan adı ve port) ve uygulama dizinine bağlıdır. Adres değişiminden önce yedek al. Birden çok sekmede eşzamanlı düzenleme yapma.
 - IndexedDB kaydı ve yedek aynı şifreli biçimdedir. Web Crypto ile PBKDF2-SHA256 (600.000 yineleme, 16 bayt rastgele tuz) ve AES-256-GCM (her yazmada yeni 12 bayt IV) kullanılır. Kasa tek işlemde değiştirilir. Şifreli dosya sınırı 24 MiB. Büyük kasalarda her değişiklik tüm kasayı yeniden şifreler.
 - Parola ve açık kayıtlar uygulama tarafından kalıcı depoya yazılmaz. Tema tercihi ve sabit uygulama dosyaları şifresizdir. Cihaz, tarayıcı eklentileri ve parola yöneticisini ayrıca koru.
-- Kullanım analitiği, hesap senkronizasyonu, sunucu bildirimleri ve fiş/ekstre yükleme yoktur. Otomatik vadeler panel açıldığında veya güncel ay yenilendiğinde işlenir. Siteyi sunan hizmet bağlantı bilgilerini görebilir. Cihaz modu tek başına coğrafi veri konumu garantisi vermez.
+- Kullanım analitiği, hesap senkronizasyonu ve sunucu bildirimleri yoktur. Otomatik vadeler panel açıldığında veya güncel ay yenilendiğinde işlenir. Siteyi sunan hizmet bağlantı bilgilerini görebilir. Cihaz modu tek başına coğrafi veri konumu garantisi vermez.
+
+## Ekstre, fiş ve fatura
+
+Çevrimdışı kurulum tamamlandıktan sonra **İşlem ekle → Belge oku** yolunu kullan. PDF, JPG veya PNG seç ve **Önizle** düğmesine bas. TL giderlerini tek tek seç, iş yerini, tarihi ve tutarı kontrol et. Kategori ve ödeme yöntemini seçip kaydet. İlk seçili giderin ayı açılır.
+
+- Dosya sınırı 8 MB, PDF sınırı 20 sayfa ve en fazla 500 giderdir. Metin katmanı olmayan en fazla 3 sayfa ve fotoğraflar Türkçe OCR ile okunur. Parolalı PDF desteklenmez.
+- Ekstrede işlem tarihi, iş yeri ve tutar aynı satırda olmalıdır. Metin içeren PDF’lerde sütun başlıkları ve konumları kullanılır. Tutarın yanında puan, bonus, taksit, döviz veya bakiye sütunu varsa tutarın yeri açıkça belirlenmelidir. Bakiye sütunlu hesap hareketlerinde yalnızca eksi işaretli tutarlar önerilir.
+- Paraf, Bonus, World ve Bankkart benzeri dört sütun düzeni sentetik PDF’lerle sınandı. Tüm bankaların ve ekstre sürümlerinin uyumluluğu doğrulanmadı. Tarama ve fotoğraflarda sütun konumları kaybolabilir. Her fiş veya faturayı tek dolu sayfa olarak seç. İadeleri, kart ödemelerini, taksitleri ve belirsiz satırları ayrıca kontrol et. Tanınmayan giderleri elle gir.
+- Fişlerde KDV, indirim, nakit ve para üstü ayrı birer harcama sayılmaz. Faturalarda varsa ödenecek tutar ve düzenleme tarihi kullanılır. Yalnızca son ödeme tarihi bulunan veya birden fazla farklı ödenecek tutar içeren belgelerde gider önerilmez. Faturayı henüz ödemediysen aynı harcamayı hem gider hem de planlı ödeme olarak kaydetme.
+- PDF.js, Tesseract ve Türkçe dil verisi ilk kurulumda uygulamayla birlikte önbelleğe alınır. Dosya ve ham metin sunucuya gönderilmez. Onaylanan satırların ve dosyanın dijital özetleri şifreli yedeğe dahildir. Aynı dosyanın aynı satırı, gider sonradan silinse de tekrar eklenmez. Önceki deneme sürümünde yalnızca satır numarasıyla kaydedilen bir belge için eksik giderleri elle ekle. Farklı dosyalardaki aynı tarih ve tutar ayrıca onay gerektirir.
 
 ## Yerel test
 
@@ -40,6 +51,7 @@ Yayın paketi için `FINBUDGET_PRIVACY_EMAIL` ortam değişkenini veya Git dış
 Yayın öncesi [kontrol listesi](release-checklist.md) için `node tools/check-device.mjs` çalıştır. Aşağıdaki komutlar ayrı testleri tekrarlar.
 
 ```sh
+node tools/test-document-parser.mjs
 node tools/test-local-ledger.mjs
 node tools/build-local.mjs
 node tools/test-local-build.mjs
@@ -47,6 +59,8 @@ node tools/test-local.mjs
 ```
 
 Son komut Windows üzerinde Chrome kullanır. Başka bir kurulum için çalıştırılabilir tarayıcı yolunu ilk argüman olarak ver. Test geçici bir profil ve sentetik veriler kullanır.
+
+Belge testi, tools/fixtures/receipts/ içindeki sentetik POS ve akaryakıt fişlerini, su ve internet faturalarını JPG, PNG, metinli PDF ve taranmış PDF olarak okur. Taramalar test sırasında JPG örneklerinden üretilir. Satıcı, tarih ve tutarın yanı sıra yalnızca sayfa numarası seçilebilen bir PDF de kontrol edilir. Örnekler uygulama paketine dahil edilmez.
 
 ## Cloudflare yerel denemesi
 

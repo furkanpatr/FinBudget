@@ -81,6 +81,7 @@ async function showView(id) {
     }
     document.title = 'FinBudget · '+$('viewTitle').textContent;
     const overview = id==='panel';
+    $('themeToggle').hidden=!overview;
     $('stats').hidden = !overview;
     $('firstSteps').hidden = !overview || !$('firstSteps').childElementCount;
     $('monthControls').hidden = !(overview || id==='budgets');
@@ -362,7 +363,7 @@ async function settingsView(data,signal) {
         if (archived) group.append(archive);
         nodes.push(group);
     });
-    if (localMode) return [localSettings(),...nodes,themeSettings()];
+    if (localMode) return [localSettings(),...nodes];
     if (token) {
         const security=element('article');
         security.id='recoverySettings';
@@ -389,7 +390,7 @@ async function settingsView(data,signal) {
             })));
         nodes.push(security);
     }
-    nodes.push(themeSettings(),accountControls());
+    nodes.push(accountControls());
     const reminders=browserReminders.settings(signal);
     if (reminders.id) nodes.unshift(reminders);
     else nodes.push(reminders);

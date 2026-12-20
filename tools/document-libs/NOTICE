@@ -1,0 +1,7 @@
+FinBudget device reader — third-party notices
+PDF.js (pdfjs-dist), Copyright Mozilla Foundation, Apache License 2.0
+Tesseract.js Core, Project Naptha contributors, Apache License 2.0
+Tesseract OCR and Turkish trained data, Google and contributors, Apache License 2.0
+Turkish data distributed by @tesseract.js-data/tur, Balearica and Jerome Wu.
+Only the trained data file is redistributed, not the npm wrapper.
+See package-lock.json for the exact distributions. No remote runtime downloads.

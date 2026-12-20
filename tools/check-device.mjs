@@ -14,6 +14,7 @@ assert(Number(process.versions.node.split('.')[0])>=24,'Node.js 24 veya üstü g
 run('git',['diff','--check','HEAD']);
 node('sync-privacy','--check');
 node('test-local-ledger');
+node('test-document-parser');
 node('build-local',...release);
 node('test-local-build',...release);
 const files=git('ls-files','-z','--cached','--others','--exclude-standard').split('\0').filter(Boolean);

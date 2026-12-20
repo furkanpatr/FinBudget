@@ -15,6 +15,7 @@
 <title>FinBudget · Genel bakış</title>
 <link rel="stylesheet" href="/panel.css?v=privacy2">
 <script defer src="/install.js"></script>
+<script defer src="/theme.js"></script>
 <script defer src="/demo.js?v=account1"></script>
 <script defer src="/panel.js?v=mobile1"></script>
 <script defer src="/workflow.js?v=privacy3"></script>
@@ -68,6 +69,11 @@
 </section>
 <section id="panel" tabindex="-1" hidden>
 <div class="bar"><h1 id="viewTitle">Genel Bakış</h1>
+<button id="themeToggle" type="button" aria-label="Temayı değiştir">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+<g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="moon" d="M20.8 14.3A9 9 0 0 1 9.7 3.2a9 9 0 1 0 11.1 11.1Z"/></svg>
+</button>
 <button id="bell" aria-label="Bildirimler" title="Bildirimler" popovertarget="inbox" disabled>
 <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 9a6.5 6.5 0 0 0-13 0c0 5-2.5 6-2.5 8h18c0-2-2.5-3-2.5-8M10 20a2.4 2.4 0 0 0 4 0M12 1v1"/></svg>
 <span id="unread" hidden></span></button>

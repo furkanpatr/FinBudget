@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {updateFixture,seedUpdateData,exerciseUpdate,updateState} from './test-device-update.mjs';
+import {testDeviceDocuments} from './test-device-documents.mjs';
 
 const folder=mkdtempSync(join(tmpdir(),'finbudget-local-'));
 const failures=[];
@@ -16,6 +17,7 @@ if(wranglerPort) assert.match(wranglerPort,/^[1-9]\d{3,4}$/);
 const fixture=wranglerPort?null:{...updateFixture(),stage:'previous'};
 const server=createServer((req,res)=>{
     const path=req.url.split('?')[0];
+    if(path==='/activation') return res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><link rel="icon" href="data:,"><title>Activation</title>');
     if(path.includes('/api/')) failures.push(path);
     if(fixture?.stage==='disconnected') return res.writeHead(503).end();
     if(fixture?.stage==='broken' && path==='/app/panel.css') {
@@ -80,6 +82,7 @@ try {
         if(msg.method==='Runtime.exceptionThrown') failures.push(msg.params.exceptionDetails.exception?.description);
         if(msg.method==='Network.requestWillBeSent') {
             const {url,method}=msg.params.request;
+            if(fixture?.stage==='current' && method==='GET' && url===new URL('/activation',base).href) return;
             if(/^https?:/.test(url) && (!url.startsWith(base) ||
                 method!=='GET' || url.includes('/api/') || /privateNick|privateAlpha|synthetic-secure-pass/.test(url)))
                 failures.push('unexpected network request: '+method+' '+new URL(url).pathname);
@@ -103,22 +106,40 @@ try {
     await wait('!!navigator.serviceWorker.controller');
     await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
     assert.equal(await run("$('deviceRemember').checked"),false);
+    assert.equal(await run("$('deviceRememberHint').hidden && $('login').querySelector('.primary').getBoundingClientRect().bottom<=innerHeight"),true);
+    await run("$('restoreVault').click()");
+    assert.equal(await run("document.activeElement===$('vaultFile')"),true);
+    await run("$('restoreVault').click()");
+    assert.equal(await run("document.activeElement===$('vaultProfile')"),true);
     await run("$('vaultProfile').value='privateNick';$('deviceRemember').click()");
+    assert.equal(await run("$('deviceRememberHint').hidden"),false);
     await submit();
     await opened();
+    await wait("$('ledger').classList.contains('emptyLedger')");
+    assert.equal(await run("$('themeToggle').hidden"),false);
+    await run("setTheme('light');$('themeToggle').click()");
+    assert.equal(await run("localStorage.getItem('finbudget.theme')"),'dark');
+    await run("$('themeToggle').click()");
+    assert.equal(await run("getComputedStyle(document.documentElement).colorScheme"),'light');
+    assert.equal(await run("!$('search').getClientRects().length && !$('kinds').getClientRects().length"),true);
     assert.equal(await run("$('identity').textContent"),'privateNick');
     assert.ok(await run("localVault.expires>Date.now()+29*86400000"));
     assert.equal(await run("document.documentElement.scrollWidth<=innerWidth"),true);
     await run("$('addIncome').click()");
     await wait("$('editor').open && !$('save').disabled");
+    assert.equal(await run("$('category').querySelectorAll('optgroup').length"),3);
+    assert.equal(await run("$('category').querySelector('option[value=\"14\"]').text"),'Burs');
     await run("$('amount').value='345,67';$('category').selectedIndex=1;$('save').click()");
     await wait("!$('editor').open && $('income').textContent.includes('345,67')");
+    await wait("!!$('search').getClientRects().length && !!$('kinds').getClientRects().length");
     await run("Promise.all(["+post('privateAlpha')+","+post('privateBeta')+"])");
     const get="api('accounts','GET',null,new AbortController().signal).then(x=>x.map(a=>a.name))";
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
+    const checkImported=await testDeviceDocuments(run,wait,opened);
     if(fixture) await seedUpdateData(run);
     await run("document.querySelector('[data-target=settings]').click()");
     await wait("!!$('downloadVault')");
+    assert.equal(await run("$('themeToggle').hidden && !document.getElementById('themeChoice')"),true);
     await run("$('downloadVault').click()");
     const path=join(folder,await until(()=>readdirSync(folder).find(name=>name.endsWith('.finbudget'))));
     const raw=readFileSync(path,'utf8');
@@ -143,7 +164,16 @@ try {
     assert.equal(await run("$('identity').textContent"),'privateNick');
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
     await run(post('later'));
-    await run("$('logout').click()");
+    const settings=async()=>{
+        await run("document.querySelector('[data-target=settings]').click()");
+        await wait("!!$('restoreFromSettings')");
+        assert.equal(await run("$('logout').hidden && !Array.from(document.querySelectorAll('button')).some(b=>/^(Kilitle|Kasayı kilitle)$/.test(b.textContent))"),true);
+    };
+    await settings();
+    await run("$('forgetSession').click()");
+    await wait("!$('forgetSession') && !localVault.expires");
+    assert.equal((await run(get)).length,3);
+    await reload();
     await ready();
     await submit('incorrect-password');
     await wait("$('error').textContent.includes('yanlış')");
@@ -175,11 +205,15 @@ try {
     await submit();
     await opened();
     assert.equal((await run(get)).length,3);
-    await run("$('logout').click()");
-    await ready();
-    await run("$('restoreVault').click();window.confirm=()=>true");
+    await settings();
+    await run("window.confirm=()=>false;$('restoreFromSettings').click()");
+    assert.equal((await run(get)).length,3);
+    await run("window.confirm=()=>true;$('restoreFromSettings').click()");
+    await wait("!!document.getElementById('vaultFile')");
+    await run("window.confirm=()=>true");
     await restore(raw);
     await opened();
+    await checkImported();
     if(fixture) {
         assert.deepEqual(await updateState(run),{...initial,expires:0});
         console.log('PASS last edit survived activation, pre-update backup restored all records');
@@ -199,10 +233,17 @@ try {
     assert.match(await run(post('stale')+'.catch(e=>e.message)'),/başka bir sekmede/);
     for(const page of ['privacy','terms']) {
         await send('Page.navigate',{url:base+page+'.html'});
-        await until(()=>run("location.pathname.endsWith('/"+page+".html') && !!document.querySelector('main h1')").catch(()=>false));
+        // The heading can exist before the deferred theme script has run.
+        await until(()=>run("location.pathname.endsWith('/"+page+".html') && document.readyState==='complete' && !!document.querySelector('main h1')").catch(()=>false));
+        assert.equal(await run("document.documentElement.scrollWidth<=innerWidth && !!document.querySelector('.infoBack')"),true);
+        assert.equal(await run("getComputedStyle(document.documentElement).colorScheme"),'light');
+        if(page==='privacy') {
+            await run("document.querySelector('details summary').click()");
+            assert.equal(await run("document.querySelector('details').open && !!document.getElementById('basvuru')"),true);
+        }
     }
     assert.deepEqual(failures,[]);
-    console.log('PASS Chrome mobile offline, profile, remember, expiry, concurrent writes, lock, wrong password, encrypted download, tamper rollback, restore, no API');
+    console.log('PASS Chrome mobile offline, profile, remember, forget, expiry, concurrent writes, wrong password, encrypted download, tamper rollback, settings restore, no API');
 } finally {
     if(ws?.readyState===1) await send('Browser.close').catch(()=>{});
     ws?.close();
