@@ -1,6 +1,10 @@
 *{box-sizing:border-box}
-.privacyLink{display:inline-block;color:light-dark(#2253a0,#a7caff);font-size:15px;padding:10px 0;text-underline-offset:3px}
+.privacyLink{display:inline-block;max-width:100%;overflow-wrap:anywhere;color:light-dark(#2253a0,#a7caff);font-size:15px;padding:10px 0;text-underline-offset:3px}
 #login .privacyLink{display:block;text-align:center}
+.legal{grid-column:1/-1;text-align:center;font-size:14px;line-height:1.6;padding:28px 12px max(32px,env(safe-area-inset-bottom));overflow-wrap:anywhere}
+.legal p{max-width:68ch;margin:0 auto 4px}
+.legal a{display:inline-block;padding:10px;color:inherit;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:900px){body:has(#panel:not([hidden])) .legal{padding-bottom:calc(96px + env(safe-area-inset-bottom))}}
 [hidden],p:empty{display:none!important}
 body{margin:0;background:light-dark(#ecf3ff,#25334b);color:light-dark(#172139,#eef4ff);font:16px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
 header{background:light-dark(white,#1b2435);border-bottom:1px solid light-dark(#dde6e1,#3c4961)}
@@ -36,8 +40,7 @@ input,select,.primary{display:block;width:100%;margin-top:6px;font-size:16px}
 .passwordField label{margin:0}
 #loginPassword{padding-right:88px;min-height:48px}
 #rememberLabel{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;font-weight:500;cursor:pointer;margin:0 0 14px}
-#remember{width:21px;height:21px;min-height:0;margin:0;accent-color:#225bd1}
-#usageToggle{width:21px;height:21px;min-height:0;margin:0 6px 0 0;vertical-align:middle;accent-color:#225bd1}
+#remember,#deviceRemember{width:21px;height:21px;min-height:0;margin:0;accent-color:#225bd1}
 #opening{text-align:center;margin:28vh auto;color:light-dark(#334e78,#d2e2ff)}
 #showPassword{position:absolute;top:30px;right:4px;border:0;font-size:14px;color:light-dark(#2253a0,#a7caff);padding:6px 10px}
 #toggleRegister{width:100%;margin-top:8px;border:none;color:light-dark(#21735d,#72e3bc)}

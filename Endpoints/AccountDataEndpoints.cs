@@ -13,7 +13,7 @@ public static class AccountDataEndpoints
     private const string ExportSql = """
         SELECT jsonb_build_object(
             'version',1,'exportedAt',CURRENT_TIMESTAMP,'currency','TRY',
-            'profile',jsonb_build_object('name',u.name,'surname',u.surname,'email',u.email,'phone',u.phone),
+            'profile',NULL,
             'accounts',ARRAY(SELECT to_jsonb(a)-'user_id' FROM accounts a WHERE user_id=u.id ORDER BY id),
             'cards',ARRAY(SELECT to_jsonb(c)-'user_id' FROM cards c WHERE user_id=u.id ORDER BY id),
             'incomes',ARRAY(SELECT to_jsonb(i)-'user_id' FROM incomes i WHERE user_id=u.id ORDER BY id),
@@ -52,12 +52,16 @@ public static class AccountDataEndpoints
         var ct = context.RequestAborted;
         await using var db = new NpgsqlConnection(config.GetConnectionString("DefaultConnection"));
         await db.OpenAsync(ct);
-        await using var read = new NpgsqlCommand("SELECT password_hash FROM users WHERE id=@uid",db);
+        await using var read = new NpgsqlCommand("SELECT password_hash,email,profile_data FROM users WHERE id=@uid",db);
         read.Parameters.AddWithValue("uid",uid);
-        if (string.IsNullOrEmpty(input.Password) || await read.ExecuteScalarAsync(ct) is not string hash ||
+        await using var row = await read.ExecuteReaderAsync(ct);
+        if (string.IsNullOrEmpty(input.Password) || !await row.ReadAsync(ct) || row.GetString(0) is not string hash ||
             new PasswordHasher<object>().VerifyHashedPassword(new object(),hash,input.Password)==PasswordVerificationResult.Failed)
             return Results.BadRequest(new { message="Mevcut şifreni kontrol et." });
 
+        var profile = delete ? null : context.RequestServices.GetRequiredService<ProfileCipher>()
+            .Open(row.GetString(1),row.GetFieldValue<byte[]>(2));
+        await row.CloseAsync();
         await using var tx = await db.BeginTransactionAsync(ct);
         await using var cmd = new NpgsqlCommand(delete
             ? "SELECT public.delete_finbudget_account(@uid,@expected)" : ExportSql,db,tx);
@@ -68,7 +72,9 @@ public static class AccountDataEndpoints
         {
             await tx.CommitAsync(ct);
             context.Response.Headers.ContentDisposition = "attachment; filename=finbudget.json";
-            return Results.Text(json,"application/json");
+            var export = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+            export["profile"] = System.Text.Json.JsonSerializer.SerializeToNode(profile,System.Text.Json.JsonSerializerOptions.Web);
+            return Results.Json(export);
         }
         if (!delete || result is not true) return Results.Conflict(new { message="Oturum değişti. Tekrar giriş yap." });
         devices.RemoveUser(uid, db);

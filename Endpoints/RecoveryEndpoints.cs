@@ -82,9 +82,9 @@ public static class RecoveryEndpoints
             await db.OpenAsync(ct);
             await using var cmd = new NpgsqlCommand(
                 "UPDATE users SET password_hash=@hash, recovery_hash=NULL WHERE recovery_hash=@digest " +
-                "AND lower(btrim(email) COLLATE \"C\")=lower(@email COLLATE \"C\")",db);
+                "AND email_lookup=@email",db);
             cmd.Parameters.AddWithValue("digest",SHA256.HashData(Convert.FromHexString(request.Code)));
-            cmd.Parameters.AddWithValue("email",request.Email.Trim());
+            cmd.Parameters.AddWithValue("email",app.Services.GetRequiredService<ProfileCipher>().Lookup(request.Email));
             cmd.Parameters.AddWithValue("hash",passwordHash);
             return await cmd.ExecuteNonQueryAsync(ct)==1 ? Results.NoContent() : invalid;
         }).RequireRateLimiting("recovery");

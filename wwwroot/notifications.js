@@ -5,6 +5,7 @@ const notifications = (()=>{
     let storageKey, state, items = [], partial;
     // v1 used readable payment dates in read markers. Never import those records.
     function clearLegacy() {
+        if (localMode) return;
         try {
             for (let i=localStorage.length-1;i>=0;i--) {
                 const key=localStorage.key(i);
@@ -21,7 +22,7 @@ const notifications = (()=>{
 
     function start(userId) {
         clearLegacy();
-        storageKey = userId ? 'finbudget.alerts.v2.'+userId : null;
+        storageKey = !localMode && userId ? 'finbudget.alerts.v2.'+userId : null;
         state = {read:[],score:token?null:86};
         if (!storageKey) return;
         try {

@@ -1,7 +1,12 @@
 'use strict';
 (()=>{
-    if (location.protocol==='https:' && 'serviceWorker' in navigator)
-        navigator.serviceWorker.register('/app-worker.js',{scope:'/'}).catch(()=>{});
+    const local = document.querySelector('meta[name="finbudget-mode"]')?.content==='local';
+    if ((local ? window.isSecureContext : location.protocol==='https:') && 'serviceWorker' in navigator) {
+        if (local)
+            navigator.serviceWorker.register('./local-worker.js',{scope:'./',updateViaCache:'none'}).catch(()=>{});
+        else
+            navigator.serviceWorker.register('/app-worker.js',{scope:'/'}).catch(()=>{});
+    }
     const button = document.getElementById('installApp');
     const guide = document.getElementById('installGuide');
     const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)');

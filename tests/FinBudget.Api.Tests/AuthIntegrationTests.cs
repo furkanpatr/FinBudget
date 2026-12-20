@@ -1,4 +1,5 @@
 using System.Net;
+using FinBudget.Api.Helpers;
 using System.Net.Http.Json;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Headers;
@@ -39,8 +40,11 @@ public class AuthIntegrationTests
         const string password="legacy";
         await using var db=await PaymentTestDatabase.OpenAsync(factory);
         await using var cmd=db.CreateCommand();
-        cmd.CommandText="INSERT INTO users(name,surname,email,password_hash) VALUES ('Test','Legacy',@email,@hash)";
-        cmd.Parameters.AddWithValue("email",email);
+        var cipher=factory.Services.GetRequiredService<ProfileCipher>();
+        cmd.CommandText="INSERT INTO users(name,surname,email,password_hash,profile_data,email_lookup) VALUES ('','',@email,@hash,@data,@lookup)";
+        cmd.Parameters.AddWithValue("email",cipher.Exact(email));
+        cmd.Parameters.AddWithValue("data",cipher.Seal(new("Test","Legacy",null,email)));
+        cmd.Parameters.AddWithValue("lookup",cipher.Lookup(email));
         cmd.Parameters.AddWithValue("hash",new Microsoft.AspNetCore.Identity.PasswordHasher<object>().HashPassword(new object(),password));
         await cmd.ExecuteNonQueryAsync();
         (await client.PostAsJsonAsync("/api/auth/login",new {email,password})).EnsureSuccessStatusCode();
@@ -58,9 +62,11 @@ public class AuthIntegrationTests
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         await using var db = await PaymentTestDatabase.OpenAsync(factory);
         await using var check = db.CreateCommand();
-        check.CommandText = "SELECT name='Test' AND surname='User' AND phone IS NULL FROM users WHERE email=@email";
-        check.Parameters.AddWithValue("email",email);
-        Assert.Equal(true, await check.ExecuteScalarAsync());
+        var cipher=factory.Services.GetRequiredService<ProfileCipher>();
+        check.CommandText = "SELECT profile_data FROM users WHERE name='' AND surname='' AND phone IS NULL AND email=@email";
+        check.Parameters.AddWithValue("email",cipher.Exact(email));
+        var encrypted=Assert.IsType<byte[]>(await check.ExecuteScalarAsync());
+        Assert.Equal(new AccountProfile("Test","User",null,email),cipher.Open(cipher.Exact(email),encrypted));
         var duplicate = await client.PostAsJsonAsync("/api/auth/register", request with { email = email });
         Assert.Equal(HttpStatusCode.BadRequest,duplicate.StatusCode);
         var login = await client.PostAsJsonAsync("/api/auth/login", new { request.email, password });
@@ -80,12 +86,14 @@ public class AuthIntegrationTests
         await using var db = await PaymentTestDatabase.OpenAsync(factory);
         await using var insert = db.CreateCommand();
         insert.CommandText = """
-            INSERT INTO users (name,surname,email,password_hash)
-            SELECT name,surname,@legacy,password_hash FROM users WHERE email=@email RETURNING id
+            INSERT INTO users (name,surname,email,password_hash,profile_data,email_lookup)
+            SELECT name,surname,@legacy,password_hash,@data,email_lookup FROM users WHERE email=@email RETURNING id
             """;
         var legacy = email.ToUpperInvariant();
-        insert.Parameters.AddWithValue("legacy",legacy);
-        insert.Parameters.AddWithValue("email",email);
+        var cipher=factory.Services.GetRequiredService<ProfileCipher>();
+        insert.Parameters.AddWithValue("legacy",cipher.Exact(legacy));
+        insert.Parameters.AddWithValue("email",cipher.Exact(email));
+        insert.Parameters.AddWithValue("data",cipher.Seal(new("Test","User",null,legacy)));
         Assert.NotNull(await insert.ExecuteScalarAsync());
         async Task<HttpResponseMessage> Login(string address) =>
             await client.PostAsJsonAsync("/api/auth/login",new {email=address,password});

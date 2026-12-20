@@ -61,7 +61,6 @@ async function loadScore(signal) {
 }
 function goToSection(id) {
     if (!viewData || $('content').inert || $('content').hidden) return;
-    if (id!==activeView) countSection(id);
     showView(id);
     $('panel').focus({preventScroll:true});
     window.scrollTo(0,0);
@@ -325,32 +324,6 @@ async function budgetView(data,signal) {
     return nodes;
 }
 
-function usageSettings() {
-    const card=element('article');
-    const label=element('label');
-    const toggle=document.createElement('input');
-    toggle.type='checkbox';
-    toggle.id='usageToggle';
-    toggle.checked=usageAllowed();
-    toggle.disabled=privacyRequested();
-    label.append(toggle,' Kullanım istatistiklerine katkıda bulun');
-    const note=element('p',privacyRequested()?'Tarayıcının gizlilik tercihi nedeniyle kapalı.':
-        'Bu tercih yalnızca bu tarayıcıda geçerlidir.');
-    note.setAttribute('role','status');
-    toggle.onchange=()=>{
-        const persisted=setUsagePreference(toggle.checked);
-        toggle.checked=usageAllowed();
-        note.textContent=!persisted?'Tercih kaydedilemedi. İstatistikler bu sayfa açıkken kapalı. Sayfayı yenilediğinde tercihini kontrol et.':
-            toggle.checked?'Bu tarayıcıda açık.':'Bu tarayıcıda kapalı.';
-    };
-    const link=element('a','Gizlilik metni');
-    link.href='/privacy.html';
-    link.target='_blank';
-    link.rel='noopener noreferrer';
-    link.className='privacyLink';
-    card.append(element('h2','Gizlilik'),element('p','Bölüm geçişlerini ve başarılı işlemleri günlük olarak sayıyoruz. İstatistiklere kimliğin, tutarlar ve işlem ayrıntıları eklenmez.'),label,note,link);
-    return card;
-}
 async function settingsView(data,signal) {
     const paths = ['accounts','cards'];
     const groups = await Promise.all(paths.map(path=>readView(path+'?includeArchived=true',signal)));
@@ -389,6 +362,7 @@ async function settingsView(data,signal) {
         if (archived) group.append(archive);
         nodes.push(group);
     });
+    if (localMode) return [localSettings(),...nodes,themeSettings()];
     if (token) {
         const security=element('article');
         security.id='recoverySettings';
@@ -416,7 +390,6 @@ async function settingsView(data,signal) {
         nodes.push(security);
     }
     nodes.push(themeSettings(),accountControls());
-    if (token) nodes.push(usageSettings());
     const reminders=browserReminders.settings(signal);
     if (reminders.id) nodes.unshift(reminders);
     else nodes.push(reminders);

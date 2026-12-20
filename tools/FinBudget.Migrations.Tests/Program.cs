@@ -1,6 +1,8 @@
 using DbUp;
 using DbUp.Engine;
 using FinBudget.Migrations;
+using FinBudget.Api.Helpers;
+using System.Security.Cryptography;
 using Npgsql;
 
 const string legacyPrefix = "PersonalFinanceTracker.Migrations.";
@@ -52,45 +54,24 @@ Assert((bool)Scalar(empty, """
       AND indexrelid IN ('public.ix_device_sessions_user_id'::regclass,
                          'public.ix_device_sessions_expires_at'::regclass)
     """)!, "Device session lookup and expiry indexes");
-Assert(allScripts.Count >= 18 && allScripts[17].Name == currentPrefix + "018_feature_usage.sql",
-    "Expected the aggregate usage migration in position 018");
-Execute(empty, """
-    DO $test$
-    DECLARE
-        today date := (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date;
-        bad_day date;
-    BEGIN
-        INSERT INTO public.feature_usage VALUES (today-90,'income_add',99), (today-89,'income_add',1);
-        PERFORM public.add_feature_usage(today, 'income_add', 2);
-        PERFORM public.add_feature_usage(today, 'income_add', 3);
-        PERFORM public.add_feature_usage(today, 'income_edit', 4);
-        PERFORM public.add_feature_usage(today-6, 'income_add', 7);
-        IF (SELECT count(*) FROM public.feature_usage) <> 4
-           OR (SELECT sum(uses) FROM public.feature_usage) <> 17
-           OR (SELECT uses FROM public.feature_usage WHERE day=today AND feature='income_add') IS DISTINCT FROM 5
-           OR (SELECT min(day) FROM public.feature_usage) <> today-89 THEN
-            RAISE EXCEPTION 'Usage aggregation or retention failed';
-        END IF;
-        FOREACH bad_day IN ARRAY ARRAY[today-7, today+1] LOOP
-            BEGIN
-                PERFORM public.add_feature_usage(bad_day, 'income_add', 1);
-                RAISE EXCEPTION 'Accepted an out-of-window usage date';
-            EXCEPTION WHEN invalid_parameter_value THEN NULL;
-            END;
-        END LOOP;
-        BEGIN
-            PERFORM public.add_feature_usage(today, 'unlisted', 1);
-            RAISE EXCEPTION 'Accepted an unlisted feature';
-        EXCEPTION WHEN check_violation THEN NULL;
-        END;
-        BEGIN
-            PERFORM public.add_feature_usage(today, 'income_add', 0);
-            RAISE EXCEPTION 'Accepted a non-positive usage increment';
-        EXCEPTION WHEN check_violation THEN NULL;
-        END;
-    END;
-    $test$;
-    """);
+Assert(allScripts.Count >= 19 && allScripts[18].Name == currentPrefix + "019_profile_protection.sql",
+    "Expected the profile migration in position 019");
+Assert(allScripts.Count >= 20 && allScripts[19].Name == currentPrefix + "020_remove_counters.sql",
+    "Expected retirement migration in position 020");
+Assert((bool)Scalar(empty, """
+    SELECT to_regclass('public.feature_usage') IS NULL
+       AND to_regprocedure('public.add_feature_usage(date,text,bigint)') IS NULL
+    """)!, "Retired objects must be absent");
+var previous = NewDatabase();
+ExpectApplied(MigrationRunner.Run(previous,allScripts.Take(18).ToArray()),18);
+InsertSyntheticData(previous, scheduleExists:true);
+Execute(previous,"INSERT INTO public.feature_usage VALUES(current_date,'income_add',3)");
+var saved = DataSnapshot(previous);
+ExpectApplied(MigrationRunner.Run(previous),allScripts.Count-18);
+Assert(DataSnapshot(previous)==saved,"Removal changed financial data");
+Assert((bool)Scalar(previous,"SELECT to_regclass('public.feature_usage') IS NULL")!, "Legacy table still exists");
+ExpectApplied(MigrationRunner.Run(previous),0);
+Console.WriteLine("PASS upgrade from 018 without financial changes");
 Assert((bool)Scalar(empty, """
     SELECT to_regclass('public.create_requests') IS NOT NULL
        AND to_regclass('public.protection_keys') IS NOT NULL
@@ -140,6 +121,26 @@ Assert((bool)Scalar(beforeLinks, """
       AND NOT EXISTS (SELECT FROM incomes WHERE account_id IS NOT NULL)
     """)!, "Old rows must not be assigned to a payment source");
 Console.WriteLine("PASS payment links from 006");
+var cipher = new ProfileCipher(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+try
+{
+    ProfileUpgrade.Run(beforeLinks,cipher,false);
+    throw new Exception("Missing conversion consent was accepted");
+}
+catch (InvalidOperationException ex) when (ex.Message.Contains("FINBUDGET_CONVERT_PROFILES")) { }
+Assert(DataSnapshot(beforeLinks)==beforeLinkData,"Refused profile conversion modified records");
+Assert(ProfileUpgrade.Run(beforeLinks,cipher,true)==1,"Expected one encrypted account");
+var converted=DataSnapshot(beforeLinks);
+Assert(!converted.Contains("fixture@example.invalid"),"Plaintext profile remained");
+Assert(ProfileUpgrade.Run(beforeLinks,cipher,false)==0,"Repeated profile conversion");
+try
+{
+    ProfileUpgrade.Run(beforeLinks,new ProfileCipher(Convert.ToHexString(RandomNumberGenerator.GetBytes(32))),true);
+    throw new Exception("Wrong profile key accepted");
+}
+catch (CryptographicException) { }
+Assert(DataSnapshot(beforeLinks)==converted,"Wrong key changed records");
+Console.WriteLine("PASS profile migration, consent, repeat and wrong key");
 
 // Yeni adlarla 002 sürümüne kadar uygulanmış, veri içeren kurulum.
 UpgradeFixture(currentPrefix, "current002", currentPrefix + schedule);
@@ -363,7 +364,7 @@ static void InsertSyntheticData(string connection, bool scheduleExists)
 
 static string DataSnapshot(string connection) => (string)Scalar(connection, """
     SELECT jsonb_build_object(
-        'users', (SELECT jsonb_agg((jsonb_build_object('recovery_hash',NULL) || to_jsonb(t)) ORDER BY id) FROM public.users t),
+        'users', (SELECT jsonb_agg((jsonb_build_object('recovery_hash',NULL,'email_lookup',NULL,'profile_data',NULL) || to_jsonb(t)) ORDER BY id) FROM public.users t),
         'expenses', (SELECT jsonb_agg(to_jsonb(t) - 'account_id' - 'card_id' - 'installment_count' ORDER BY id) FROM public.expenses t),
         'incomes', (SELECT jsonb_agg(to_jsonb(t) - 'account_id' ORDER BY id) FROM public.incomes t),
         'budget_limits', (SELECT jsonb_agg(to_jsonb(t) ORDER BY id) FROM public.budget_limits t),

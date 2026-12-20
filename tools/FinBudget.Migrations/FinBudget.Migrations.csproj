@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../Helpers/ProfileCipher.cs" Link="ProfileCipher.cs" />
     <EmbeddedResource Include="../../Database/Migrations/*.sql" LogicalName="FinBudget.Migrations.%(Filename)%(Extension)" />
   </ItemGroup>
 

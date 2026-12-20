@@ -16,8 +16,6 @@ $guard$;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, finbudget_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, finbudget_runtime;
 GRANT EXECUTE ON FUNCTION public.delete_finbudget_account(integer,text) TO finbudget_runtime;
-REVOKE ALL ON FUNCTION public.add_feature_usage(date,text,bigint) FROM PUBLIC, finbudget_runtime;
-GRANT EXECUTE ON FUNCTION public.add_feature_usage(date,text,bigint) TO finbudget_runtime;
 GRANT UPDATE (password_hash,recovery_hash) ON public.users TO finbudget_runtime;
 GRANT SELECT ON public.categories, public.income_categories, public.payment_methods
     TO finbudget_runtime;

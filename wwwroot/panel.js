@@ -13,7 +13,8 @@ function shift(date, months, days=0) {
     return d.toISOString().slice(0,10);
 }
 let month = current, token = '', request, demoSession;
-const securePanel = location.protocol==='https:';
+const localMode = document.querySelector('meta[name="finbudget-mode"]')?.content==='local';
+const securePanel = !localMode && location.protocol==='https:';
 $('rememberLabel').hidden = !securePanel;
 $('remember').defaultChecked = securePanel && (matchMedia('(display-mode: standalone)').matches || navigator.standalone===true);
 let rememberedUser, renewal, signingOut, sessionGeneration=0;
@@ -21,7 +22,7 @@ const logoutFlag = 'finbudget.logoutPending';
 const logoutCookie = '__Host-fb-logout';
 const sessionSignal = 'finbudget.sessionChanged';
 let localLock=false, sessionChannel;
-try { sessionChannel=new BroadcastChannel(sessionSignal); } catch { /* Storage event fallback. */ }
+try { if (!localMode) sessionChannel=new BroadcastChannel(sessionSignal); } catch { /* Storage event fallback. */ }
 function pendingLogout() {
     if (localLock) return true;
     try {
@@ -111,9 +112,9 @@ window.addEventListener('DOMContentLoaded',restorePanel,{once:true});
 if(sessionChannel) sessionChannel.onmessage=event=>{
     if(event.data==='changed') invalidateOtherTab();
 };
-window.addEventListener('online',()=>{if(pendingLogout() && !signingOut && !token) finishLogout();});
+window.addEventListener('online',()=>{if(!localMode && pendingLogout() && !signingOut && !token) finishLogout();});
 window.addEventListener('storage',event=>{
-    if (event.key===sessionSignal && event.newValue==='1') invalidateOtherTab();
+    if (!localMode && event.key===sessionSignal && event.newValue==='1') invalidateOtherTab();
 });
 window.addEventListener('pageshow',event=>{if(event.persisted && token) location.reload();});
 function element(tag, text='') {
@@ -259,7 +260,7 @@ async function load(selected, confirmation='',refreshSubscriptions=false) {
         const data = await dashboard(selected,pending.signal);
         if (pending.signal.aborted) return;
         render(data);
-        $('importFile').onclick = ()=>startFlow('Fiş veya ekstre yükle',data,token?importScreen:demoImport);
+        if (!localMode) $('importFile').onclick = ()=>startFlow('Fiş veya ekstre yükle',data,token?importScreen:demoImport);
         $('addIncome').onclick = ()=>openEntry(false,data);
         $('addExpense').onclick = ()=>openEntry(true,data);
         $('notice').textContent = '';

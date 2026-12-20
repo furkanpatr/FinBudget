@@ -1,0 +1,44 @@
+# Third file, after compose.yaml and compose.tls.yaml. Keep loopback until cutover.
+name: finbudget-oracle
+
+x-log: &bounded
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    platform: linux/arm64
+    restart: unless-stopped
+    stop_grace_period: 1m
+    logging: *bounded
+  migrations:
+    platform: linux/arm64
+  grants:
+    platform: linux/arm64
+  verify:
+    platform: linux/arm64
+  api:
+    platform: linux/arm64
+    logging: *bounded
+    environment:
+      Push__Contact: "https://${FINBUDGET_PUBLIC_HOST:?Set the DuckDNS hostname}/privacy.html"
+  proxy:
+    platform: linux/arm64
+    logging: *bounded
+    # Certbot's live links point to ../../archive/<cert-name>/... .
+    # From /etc/nginx/tls inside NGINX this resolves to /etc/archive.
+    volumes:
+      - type: bind
+        source: ${FINBUDGET_LE_ROOT:-/etc/letsencrypt}/live/${FINBUDGET_PUBLIC_HOST}
+        target: /etc/nginx/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FINBUDGET_LE_ROOT:-/etc/letsencrypt}/archive/${FINBUDGET_PUBLIC_HOST}
+        target: /etc/archive/${FINBUDGET_PUBLIC_HOST}
+        read_only: true
+        bind:
+          create_host_path: false

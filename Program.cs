@@ -8,6 +8,7 @@ using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography.X509Certificates;
 using FinBudget.Api.Middleware;
+using FinBudget.Api.Helpers;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -115,8 +116,7 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
-builder.Services.AddSingleton<FeatureUsage>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<FeatureUsage>());
+builder.Services.AddSingleton(sp => new ProfileCipher(sp.GetRequiredService<IConfiguration>()["FINBUDGET_PROFILE_KEY"]));
 
 if (managed == null)
     builder.Services.AddHostedService<SubscriptionWorker>();
@@ -141,17 +141,26 @@ builder.Services.AddRateLimiter(options=>{
     options.AddPolicy("import-preview", context => RateLimitPartition.GetFixedWindowLimiter(
         context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "anonymous",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
-    options.AddFixedWindowLimiter("usage-views",limit=>{
-        limit.PermitLimit=600;
-        limit.Window=TimeSpan.FromMinutes(1);
-        limit.QueueLimit=0;
-    });
     options.AddFixedWindowLimiter("push-test",limit=>{
         limit.PermitLimit=10;
         limit.Window=TimeSpan.FromMinutes(1);
     });
 });
 var app = builder.Build();
+var profileCipher = app.Services.GetRequiredService<ProfileCipher>();
+if (app.Environment.IsProduction() || managed != null)
+{
+    await using var db = new NpgsqlConnection(app.Configuration.GetConnectionString("DefaultConnection"));
+    await db.OpenAsync();
+    await using var check = new NpgsqlCommand(
+        "SELECT email,profile_data FROM public.users ORDER BY (profile_data IS NULL) DESC,id LIMIT 1",db);
+    await using var row = await check.ExecuteReaderAsync();
+    if (await row.ReadAsync())
+    {
+        if (row.IsDBNull(1)) throw new InvalidOperationException("Complete profile migration before starting the API.");
+        profileCipher.Open(row.GetString(0), row.GetFieldValue<byte[]>(1));
+    }
+}
 
 var publication = PublicationBoundary.FromConfiguration(app.Configuration);
 if (publication is not null)
@@ -165,6 +174,7 @@ if (publication is not null)
 
 app.UseExceptionHandler();
 
+PrivacyContact.Configure(app);
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -173,29 +183,8 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseRouting();
 app.UseAuthentication();
 app.UseRateLimiter();
-app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api/usage"),
-    branch => branch.UseMiddleware<RequestLoggingMiddleware>());
+app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseAuthorization();
-app.UseMiddleware<FeatureUsageMiddleware>();
-
-// No cookie, bearer token, client identifier or arbitrary event properties required.
-app.MapPost("/api/usage/view", (HttpRequest request, FeatureUsage counters) =>
-{
-    if (request.Headers["Sec-Fetch-Site"].ToString() is not ("" or "same-origin") ||
-        request.QueryString.HasValue || request.ContentLength is > 0 ||
-        request.Headers.ContainsKey("Transfer-Encoding")) return Results.BadRequest();
-    var key = request.Headers["X-FinBudget-View"].ToString() switch
-    {
-        "panel" => "view_overview",
-        "budgets" => "view_budgets",
-        "discipline" => "view_discipline",
-        "settings" => "view_settings",
-        _ => null
-    };
-    if (key == null) return Results.BadRequest();
-    if (FeatureUsageMiddleware.Allowed(request)) counters.Count(key);
-    return Results.NoContent();
-}).RequireRateLimiting("usage-views");
 
 if (app.Environment.IsDevelopment())
 {

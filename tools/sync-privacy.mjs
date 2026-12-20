@@ -6,7 +6,8 @@ const target = new URL('../wwwroot/privacy.html',import.meta.url);
 const body=source.trim().split(/\n\n+/).map(block=>{
     const tag=block.startsWith('# ')?'h1':block.startsWith('## ')?'h2':'p';
     const text=block.replace(/^#{1,2} /,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-    return '<'+tag+'>'+text+'</'+tag+'>';
+    const contact=block==='## Sorular ve başvurular'?'\n<!--privacy-contact-->':'';
+    return '<'+tag+'>'+text+'</'+tag+'>'+contact;
 }).join('\n');
 const html=`<!doctype html>
 <html lang="tr"><head>

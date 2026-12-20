@@ -19,6 +19,11 @@ networks=$(docker network ls -q --filter "$label")
 [[ -z $containers && -z $volumes && -z $networks ]] ||
     fail 'Refusing to reuse an existing Compose project.'
 compose=(docker compose -f compose.yaml -f compose.tls.yaml -p "$project")
+if [[ ${1:-} == oracle ]]; then
+    [[ $(uname -m) == aarch64 ]] || fail 'Oracle test requires native ARM64.'
+    compose+=(-f compose.oracle.yaml)
+    export FINBUDGET_LE_ROOT="$PWD/.secrets/letsencrypt"
+fi
 
 if missing_pfx=$(timeout 30s docker run --network none -e ASPNETCORE_ENVIRONMENT=Production finbudget-api:ci 2>&1); then
     fail 'Production unexpectedly started without a Data Protection certificate.'
@@ -35,6 +40,8 @@ FINBUDGET_MIGRATOR_PASSWORD=$(db_password)
 FINBUDGET_RUNTIME_PASSWORD=$(db_password)
 FINBUDGET_JWT_KEY=$(openssl rand -hex 32)
 FINBUDGET_DP_CERT_PASSWORD=$(openssl rand -hex 32)
+FINBUDGET_PROFILE_KEY=$(openssl rand -hex 32)
+export FINBUDGET_PROFILE_KEY
 export FINBUDGET_POSTGRES_PASSWORD FINBUDGET_MIGRATOR_PASSWORD FINBUDGET_RUNTIME_PASSWORD
 export FINBUDGET_JWT_KEY FINBUDGET_DP_CERT_PASSWORD
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=FinBudget-CI-DataProtection \
@@ -56,6 +63,17 @@ issue_leaf() {
         -extensions leaf 2>/dev/null
 }
 issue_leaf 0x1001
+
+# Match Certbot's directory mounts and relative links without any ACME traffic.
+if [[ ${1:-} == oracle ]]; then
+    live="$FINBUDGET_LE_ROOT/live/$FINBUDGET_PUBLIC_HOST"
+    archive="$FINBUDGET_LE_ROOT/archive/$FINBUDGET_PUBLIC_HOST"
+    mkdir -p "$live" "$archive"
+    for file in fullchain privkey; do
+        cp ".secrets/tls/$file.pem" "$archive/${file}1.pem"
+        ln -s "../../archive/$FINBUDGET_PUBLIC_HOST/${file}1.pem" "$live/$file.pem"
+    done
+fi
 
 "${compose[@]}" up --detach --build proxy
 for service in api db; do
@@ -95,6 +113,11 @@ served_serial() {
 }
 [[ $(served_serial) == 'serial=1001' ]] || fail 'Unexpected initial TLS certificate.'
 issue_leaf 0x1002
+if [[ ${1:-} == oracle ]]; then
+    cp .secrets/tls/fullchain.pem "$archive/fullchain2.pem"
+    ln -sfn "../../archive/$FINBUDGET_PUBLIC_HOST/fullchain2.pem" "$live/fullchain.pem"
+fi
+"${compose[@]}" exec -T proxy nginx -t
 "${compose[@]}" exec -T proxy nginx -s reload
 for ((attempt=1; attempt<=20; attempt++)); do
     serial=$(served_serial 2>/dev/null || true)

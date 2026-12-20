@@ -10,6 +10,7 @@ public static class AuthEndpoints
 {
     public static void MapAuthEndpoints(this WebApplication app)
     {
+        var profiles = app.Services.GetRequiredService<ProfileCipher>();
         app.MapPost("/api/auth/register", async (
             RegisterRequest request,
             IConfiguration configuration,
@@ -62,7 +63,7 @@ public static class AuthEndpoints
                 var checkEmailSql = """
                     SELECT EXISTS (
                         SELECT 1 FROM users
-                        WHERE lower(btrim(email) COLLATE "C") = lower(@email COLLATE "C")
+                        WHERE email_lookup = @email
                     );
                     """;
 
@@ -71,7 +72,7 @@ public static class AuthEndpoints
 
                 checkEmailCommand.Parameters.AddWithValue(
                     "email",
-                    address
+                    profiles.Lookup(address)
                 );
 
                 if (await checkEmailCommand.ExecuteScalarAsync() is true)
@@ -91,34 +92,22 @@ public static class AuthEndpoints
                         request.Password
                     );
 
+                var profile = new AccountProfile(name, surname, string.IsNullOrEmpty(phone) ? null : phone,
+                    ProfileCipher.Normalize(address));
                 var insertUserSql = """
                     INSERT INTO users
-                        (name, surname, phone, email, password_hash)
+                        (name, surname, email, password_hash, profile_data, email_lookup)
                     VALUES
-                        (@name, @surname, @phone, lower(@email COLLATE "C"), @passwordHash)
+                        ('', '', @email, @passwordHash, @data, @lookup)
                     RETURNING id;
                     """;
 
                 await using var insertUserCommand =
                     new NpgsqlCommand(insertUserSql, connection);
 
-                insertUserCommand.Parameters.AddWithValue(
-                    "name",
-                    name
-                );
-
-                insertUserCommand.Parameters.AddWithValue(
-                    "surname",
-                    surname
-                );
-
-                insertUserCommand.Parameters.AddWithValue("phone", NpgsqlTypes.NpgsqlDbType.Text,
-                    string.IsNullOrEmpty(phone) ? DBNull.Value : phone);
-
-                insertUserCommand.Parameters.AddWithValue(
-                    "email",
-                    address
-                );
+                insertUserCommand.Parameters.AddWithValue("email", profiles.Exact(profile.Email));
+                insertUserCommand.Parameters.AddWithValue("lookup", profiles.Lookup(profile.Email));
+                insertUserCommand.Parameters.AddWithValue("data", profiles.Seal(profile));
 
                 insertUserCommand.Parameters.AddWithValue(
                     "passwordHash",
@@ -193,9 +182,9 @@ public static class AuthEndpoints
                     SELECT
                         id,
                         email,
-                        password_hash
+                        password_hash, profile_data
                     FROM users
-                    WHERE email = @email OR lower(btrim(email) COLLATE "C") = lower(@trimmed COLLATE "C")
+                    WHERE email_lookup = @trimmed
                     ORDER BY (email = @email) DESC
                     LIMIT 2;
                     """;
@@ -205,9 +194,9 @@ public static class AuthEndpoints
 
                 command.Parameters.AddWithValue(
                     "email",
-                    request.Email
+                    profiles.Exact(request.Email)
                 );
-                command.Parameters.AddWithValue("trimmed", request.Email.Trim());
+                command.Parameters.AddWithValue("trimmed", profiles.Lookup(request.Email));
 
                 await using var reader =
                     await command.ExecuteReaderAsync();
@@ -220,13 +209,13 @@ public static class AuthEndpoints
                 var userId =
                     reader.GetInt32(0);
 
-                var email =
-                    reader.GetString(1);
+                var token = reader.GetString(1);
+                var encrypted = reader.GetFieldValue<byte[]>(3);
 
                 var passwordHash =
                     reader.GetString(2);
 
-                if (email != request.Email && await reader.ReadAsync())
+                if (token != profiles.Exact(request.Email) && await reader.ReadAsync())
                     return Results.Unauthorized();
 
                 var passwordHasher =
@@ -245,6 +234,7 @@ public static class AuthEndpoints
                 }
 
                 await reader.CloseAsync();
+                var email = profiles.Open(token, encrypted).Email;
                 return await DeviceSessions.Login(context, connection, configuration, userId, email, passwordHash);
             }
             catch (Exception ex)

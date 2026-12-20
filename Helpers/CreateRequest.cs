@@ -38,7 +38,6 @@ internal sealed class CreateRequest(int userId, string path, string message)
         if (!await reader.ReadAsync()) return null;
         if (!reader.GetFieldValue<byte[]>(1).SequenceEqual(fingerprint))
             return Results.Conflict(new { message = "Bu işlem anahtarı farklı bir kayıt için kullanılmış." });
-        request.HttpContext.Items[Middleware.FeatureUsageMiddleware.Replay] = true;
         return Created(reader.GetInt32(0));
     }
 

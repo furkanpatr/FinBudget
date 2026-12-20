@@ -1,6 +1,7 @@
 'use strict';
 
 const browserReminders = (()=>{
+    if (localMode) return {navigate(){}};
     let pending = new URLSearchParams(location.search).get('reminder');
     const supported = ()=>window.isSecureContext && 'serviceWorker' in navigator &&
         'PushManager' in window && 'Notification' in window;

@@ -11,6 +11,7 @@ public class CustomWebApplicationFactory
     : WebApplicationFactory<Program>
 {
     private static int nextClient;
+    private static readonly string ProfileKey = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
     protected override void ConfigureClient(HttpClient client)
     {
         base.ConfigureClient(client);
@@ -54,6 +55,7 @@ public class CustomWebApplicationFactory
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Push:InMemory"] = "true",
+                ["FINBUDGET_PROFILE_KEY"] = ProfileKey,
                 ["ConnectionStrings:DefaultConnection"] = connectionString
             });
         });

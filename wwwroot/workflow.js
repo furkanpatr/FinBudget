@@ -141,35 +141,12 @@ function creationKey() {
     bytes[8] = bytes[8] & 63 | 128;
     return Array.from(bytes,(n,i)=>([4,6,8,10].includes(i)?'-':'')+n.toString(16).padStart(2,'0')).join('');
 }
-const usagePreference='finbudget.usageDisabled';
-let usageBlockedInMemory=false;
-const privacyRequested=()=>navigator.globalPrivacyControl===true || navigator.doNotTrack==='1';
-function usageAllowed() {
-    try { return !usageBlockedInMemory && !privacyRequested() && localStorage.getItem(usagePreference)!=='1'; }
-    catch { return false; }
-}
-function setUsagePreference(enabled) {
-    usageBlockedInMemory=true;
-    try {
-        if (enabled) localStorage.removeItem(usagePreference);
-        else localStorage.setItem(usagePreference,'1');
-        if ((localStorage.getItem(usagePreference)==='1')===enabled) return false;
-        usageBlockedInMemory=false;
-        return true;
-    } catch { return false; }
-}
-function countSection(section) {
-    if (!token || demoSession || !usageAllowed()) return;
-    fetch('/api/usage/view',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',
-        mode:'same-origin',redirect:'error',cache:'no-store',headers:{'X-FinBudget-View':section}})
-        .catch(()=>{});
-}
 async function api(path,method='GET',body,signal=session.controller.signal,requestKey) {
     signal.throwIfAborted();
+    if (localMode) return localVault.request(path,method,body,signal,requestKey);
     if (demoSession) return demoSession(path,method,body);
     if (!token) throw Error('Lütfen tekrar giriş yap.');
     const headers = {Authorization:'Bearer '+token};
-    if (method!=='GET' && !usageAllowed()) headers['X-FinBudget-Usage']='off';
     if (requestKey) headers['Idempotency-Key'] = requestKey;
     if (body && !(body instanceof FormData)) {
         headers['Content-Type'] = 'application/json';

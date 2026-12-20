@@ -19,7 +19,7 @@ async function scenario() {
     let selected, registered = false;
     let mockScore = {score:70,onTimePayments:1,latePayments:1,postponements:0,overduePayments:0};
     const changes = [];
-    const pushCalls = [], sectionCounts=[];
+    const pushCalls = [];
     const fakeSub = {endpoint:'https://web.push.apple.com/Q-illustrative-only-test-subscription',unsubscribe:async()=>true};
     const registrations=[];
     let permissionRequests=0;
@@ -36,10 +36,6 @@ async function scenario() {
         }
     }});
     window.fetch = async (path, init) => {
-        if (path==='/api/usage/view') {
-            sectionCounts.push(init);
-            return new Response(null,{status:204});
-        }
         if (path==='/api/push/key') return Response.json({publicKey:'A'.repeat(87)});
         if (path==='/api/push/test') {
             check(!init.headers.Authorization,'no login for test');
@@ -465,7 +461,6 @@ async function scenario() {
     check(registered && $('registration').disabled && !$('actions').hidden,'registration');
     check(!$('loginPassword').hasAttribute('maxlength') && $('loginPassword').minLength===1,'legacy login supported');
     check(localStorage.getItem('finbudget.alerts.v1.44')===null,'legacy alerts removed');
-    check(!sectionCounts.length,'demo analytics excluded');
     check(notes.textContent.includes('Sınır aşıldı') && !notes.textContent.includes('puan düştü'),'budget and account isolation');
     $('bell').click();
     notes.querySelector('.urgent').click();
@@ -641,34 +636,7 @@ async function scenario() {
     await click('Kaldırmayı onayla');
     check(changes.at(-1).method==='DELETE','delete budget');
     await visit('settings');
-    check(sectionCounts.some(r=>r.headers['X-FinBudget-View']==='settings') &&
-        sectionCounts.every(r=>Object.keys(r.headers).length===1 && !r.body && r.credentials==='omit' && r.referrerPolicy==='no-referrer'),'anonymous section counts');
-    $('usageToggle').click();
-    const beforeOptOut=sectionCounts.length;
-    await visit('panel');
-    await visit('settings');
-    check(!$('usageToggle').checked && sectionCounts.length===beforeOptOut,'usage preference');
-    $('usageToggle').click();
-    const originalWrite=Storage.prototype.setItem;
-    try {
-        Storage.prototype.setItem=function(key,value){
-            if (key===usagePreference) throw new DOMException('Storage full','QuotaExceededError');
-            return originalWrite.call(this,key,value);
-        };
-        $('usageToggle').click();
-        check(!usageAllowed() && !$('usageToggle').checked,'privacy fails closed');
-        await visit('panel');
-        await visit('settings');
-        check(sectionCounts.length===beforeOptOut && !$('usageToggle').checked,'no view on write failure');
-        const normalFetch=window.fetch;
-        let preference;
-        try {
-            window.fetch=async (path,init)=>{preference=init.headers['X-FinBudget-Usage'];return Response.json({});};
-            await api('incomes','POST',{},new AbortController().signal);
-        } finally { window.fetch=normalFetch; }
-        check(preference==='off','no action on write failure');
-    } finally { Storage.prototype.setItem=originalWrite; }
-    $('usageToggle').click();
+    check(document.querySelector('.legal a[href="/terms.html"]'),'terms footer');
     await viewClick('Kart ekle');
     workspace.querySelector('input').value='Kartım';
     await click('Kaydet');

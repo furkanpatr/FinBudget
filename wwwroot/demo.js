@@ -1,28 +1,54 @@
 'use strict';
 
-// Demo verisi yalnızca bu sayfanın belleğinde tutulur.
-function createDemo(firstMonth) {
+// İkinci argüman yoksa demo, null ise boş kasa, nesne ise kayıtlı kasa açılır.
+function createDemo(firstMonth, saved) {
+    const demo = saved===undefined;
+    const fields = ['accounts','cards','incomes','expenses','budgets','recurring','pending','paid',
+        'events','history','savingsGoals','generated','requests'];
+    if (saved!=null && (saved.version!==1 || fields.some(k=>!Array.isArray(saved[k]))))
+        throw Error('Kasa biçimi geçersiz.');
+    const state = saved==null ? {} : structuredClone(saved);
     const names = (...labels)=>labels.map((name,index)=>({id:index+1,name}));
     const expenseCategories = names('Yemek','Ulaşım','Kira','Fatura','Kişisel','Yatırım');
     const incomeCategories = names('Maaş','Freelance','Yatırım','Ek Gelir','Diğer');
     const paymentMethods = names('Nakit','Banka Transferi','Kredi Kartı');
-    const accounts = names('Maaş hesabı'), cards = names('Günlük kart');
-    const savingsGoals=new Map([[firstMonth,15000]]);
-    const incomes = [], expenses = [], budgets = [];
-    let sequence = 10;
-    for (let n=0;n<6;n++) {
-        const start = shift(firstMonth,-n);
-        const total = [18200,23500,16100,27400,20100,24200][(Number(start.slice(5,7))-1)%6];
-        incomes.push({id:sequence++,incomeCategoryId:1,date:start,amount:38500,accountId:1,description:'Aylık ücret'});
-        budgets.push({id:sequence++,categoryId:1,period:start,amount:10000});
-        for (const [categoryId,place,amount,day] of [[3,'Ev kirası',10500,0],[1,'Market alışverişi',total-15000,3],
-            [2,'Ulaşım kartı yüklemesi',2700,6],[5,'Kitap alışverişi',1300,9]]) {
-            expenses.push({id:sequence++,categoryId,place,amount,date:shift(start,0,day),installmentCount:1,
-                ...(day ? {paymentMethodId:3,cardId:1} : {paymentMethodId:2,accountId:1})});
+    const {accounts=[],cards=[],incomes=[],expenses=[],budgets=[],recurring=[],pending=[],paid=[],events=[],history=[]}=state;
+    const savingsGoals=new Map(state.savingsGoals);
+    const generated=new Set(state.generated);
+    const requests=new Map(state.requests);
+    let sequence = saved==null ? 10 : state.sequence;
+    if (demo) {
+        accounts.push(...names('Maaş hesabı'));
+        cards.push(...names('Günlük kart'));
+        savingsGoals.set(firstMonth,15000);
+        for (let n=0;n<6;n++) {
+            const start = shift(firstMonth,-n);
+            const total = [18200,23500,16100,27400,20100,24200][(Number(start.slice(5,7))-1)%6];
+            incomes.push({id:sequence++,incomeCategoryId:1,date:start,amount:38500,accountId:1,description:'Aylık ücret'});
+            budgets.push({id:sequence++,categoryId:1,period:start,amount:10000});
+            for (const [categoryId,place,amount,day] of [[3,'Ev kirası',10500,0],[1,'Market alışverişi',total-15000,3],
+                [2,'Ulaşım kartı yüklemesi',2700,6],[5,'Kitap alışverişi',1300,9]]) {
+                expenses.push({id:sequence++,categoryId,place,amount,date:shift(start,0,day),installmentCount:1,
+                    ...(day ? {paymentMethodId:3,cardId:1} : {paymentMethodId:2,accountId:1})});
+            }
         }
+        expenses.push({id:sequence++,categoryId:5,place:'Spor mağazası',amount:3000,installmentCount:6,
+            date:shift(firstMonth,-5,11),cardId:1,paymentMethodId:3});
+
+        recurring.push(...['Ev kirası','İnternet'].map((name,i)=>({
+            id:sequence++,name,amount:i?900:9000,categoryId:i?4:3,paymentMethodId:2,
+            importanceLevel:'medium',frequency:'monthly',isActive:true,automatic:true,
+            nextDueDate:shift(firstMonth,1,i?6:2),anchor:i?7:3
+        })));
+        pending.push(...[[2,250,-2],[4,730,0],[5,350,1],[3,9000,3],[4,900,7]].map(
+            ([categoryId,amount,days],i)=>({id:i+1,date:shift(today,0,days),categoryId,amount,
+                name:expenseCategories.find(c=>c.id===categoryId).name,paymentMethodId:2,
+                importanceLevel:i===0?'low':'medium'})));
+        const original = shift(today,0,-6);
+        pending[4].name='İnternet';
+        events.push({key:'h1',planId:pending[4].id,label:'İnternet',kind:'postponed',
+            date:original,dueDate:original,priority:'medium'});
     }
-    expenses.push({id:sequence++,categoryId:5,place:'Spor mağazası',amount:3000,installmentCount:6,
-        date:shift(firstMonth,-5,11),cardId:1,paymentMethodId:3});
 
     function rows(period,expense) {
         const result = [];
@@ -42,36 +68,34 @@ function createDemo(firstMonth) {
         return result.sort((a,b)=>b.displayDate.localeCompare(a.displayDate) || b.id-a.id);
     }
     const sum = list=>list.reduce((total,row)=>total+Math.round(row.monthlyAmount*100),0)/100;
-    const recurring = ['Ev kirası','İnternet'].map((name,i)=>({
-        id:sequence++,name,amount:i?900:9000,categoryId:i?4:3,paymentMethodId:2,
-        importanceLevel:'medium',frequency:'monthly',isActive:true,automatic:true,
-        nextDueDate:shift(firstMonth,1,i?6:2),anchor:i?7:3
-    }));
-    const pending = [[2,250,-2],[4,730,0],[5,350,1],[3,9000,3],[4,900,7]].map(
-        ([categoryId,amount,days],i)=>({id:i+1,date:shift(today,0,days),categoryId,amount,
-            name:expenseCategories.find(c=>c.id===categoryId).name,paymentMethodId:2,
-            importanceLevel:i===0?'low':'medium'}));
-    const original = shift(today,0,-6);
-    pending[4].name='İnternet';
-    const events = [{key:'h1',planId:pending[4].id,label:'İnternet',kind:'postponed',
-        date:original,dueDate:original,priority:'medium'}];
-    const generated = new Set();
     function advance(p) {
+        if (p.frequency==='weekly') {
+            p.nextDueDate=shift(p.nextDueDate,0,7);
+            return;
+        }
+        const months = p.frequency==='yearly'?12:1;
         const first = p.nextDueDate.slice(0,7)+'-01';
-        p.nextDueDate = shift(first,1,Math.min(p.anchor,Number(shift(first,2,-1).slice(-2)))-1);
+        p.nextDueDate = shift(first,months,Math.min(p.anchor,Number(shift(first,months+1,-1).slice(-2)))-1);
     }
-    function dashboard(period) {
+    function processDue(automaticOnly) {
+        const before=pending.length;
         for (const p of recurring) {
+            if (automaticOnly && !p.automatic) continue;
             while (p.isActive && p.nextDueDate<=today) {
                 const key=p.id+'/'+p.nextDueDate;
                 if (!generated.has(key)) {
                     generated.add(key);
-                    pending.push({id:sequence++,date:p.nextDueDate,name:p.name,amount:p.amount,
+                    pending.push({id:sequence++,recurringPaymentId:p.id,date:p.nextDueDate,name:p.name,amount:p.amount,
                         categoryId:p.categoryId,paymentMethodId:p.paymentMethodId,importanceLevel:p.importanceLevel});
                 }
                 advance(p);
+                if (!automaticOnly) break;
             }
         }
+        return {createdCount:pending.length-before};
+    }
+    function dashboard(period) {
+        if (demo) processDue(true);
         const purchases = rows(period,true);
         const previous = shift(period,-1);
         const priorRows = rows(previous,true);
@@ -83,46 +107,142 @@ function createDemo(firstMonth) {
                 number:p.installmentNumber,count:p.installmentCount,remaining:p.installmentCount-p.installmentNumber,amount:p.monthlyAmount})),
             payments:period===firstMonth ? pending.filter(p=>p.date<shift(today,0,30)) : []};
     }
+    function check(ok,message='Kasa kaydı geçersiz.') {
+        if (!ok) throw Error(message);
+    }
+    function validDate(date) {
+        return typeof date==='string' && /^\d{4}-\d\d-\d\d$/.test(date) && date>='0002-01-01' &&
+            date<='9998-12-31' && Number.isFinite(Date.parse(date)) && shift(date,0)===date;
+    }
+    const validPeriod=date=>validDate(date) && date.endsWith('-01');
+    const priority=value=>['low','medium','high'].includes(value);
+    const includesId=(list,id)=>list.some(row=>row.id===id);
+    function checkAmount(amount) {
+        check(amount>0 && amount<=99999999.99 && Math.round(amount*100)/100===amount,
+            'Pozitif, en fazla iki ondalık basamaklı bir tutar gir.');
+    }
+    function checkItem(list,item) {
+        if (list===accounts || list===cards) {
+            check(typeof item.name==='string' && item.name.trim() && item.name.replace(/\D/g,'').length<12 &&
+                typeof item.archived==='boolean','Yalnızca bir ad girin.');
+            return;
+        }
+        checkAmount(item.amount);
+        if (list===incomes) check(includesId(incomeCategories,item.incomeCategoryId));
+        else check(includesId(expenseCategories,item.categoryId));
+        if (list===budgets) return check(validPeriod(item.period));
+        if (list!==incomes) check(includesId(paymentMethods,item.paymentMethodId));
+        if (list===recurring || list===pending || list===paid) {
+            check(priority(item.importanceLevel) && typeof item.name==='string' && item.name.trim());
+            if (list===recurring) {
+                check(typeof item.isActive==='boolean' && typeof item.automatic==='boolean' &&
+                    ['weekly','monthly','yearly'].includes(item.frequency) && (!item.automatic || item.frequency==='monthly') &&
+                    Number.isInteger(item.anchor) && item.anchor>=1 && item.anchor<=31 && validDate(item.nextDueDate));
+                return;
+            }
+        }
+        check(validDate(item.date),'Geçerli bir tarih seç.');
+        if (list===expenses || list===incomes) {
+            if (item.accountId!=null) check(item.paymentMethodId!==3 && includesId(accounts,item.accountId));
+            if (item.cardId!=null) check(item.paymentMethodId===3 && includesId(cards,item.cardId));
+        }
+        if (list===expenses) {
+            const n=item.installmentCount;
+            check(Number.isInteger(n) && n>=1 && n<=120 && (n===1 || item.paymentMethodId===3) &&
+                Math.round(item.amount*100)>=n && shift(item.date.slice(0,8)+'01',n-1)<='9998-12-31',
+                'Taksit başına en az 1 kuruş olmalı. Taksit sayısını ve tarihi kontrol et.');
+        }
+    }
+    if (saved!=null) {
+        check(Number.isSafeInteger(sequence) && sequence>0 && sequence<Number.MAX_SAFE_INTEGER);
+        const allIds=new Set();
+        for (const list of [incomes,expenses,accounts,cards,budgets,recurring,pending,paid]) {
+            for (const item of list) {
+                check(Number.isSafeInteger(item.id) && item.id>0 && item.id<sequence && !allIds.has(item.id));
+                allIds.add(item.id);
+                checkItem(list,item);
+            }
+        }
+        check(savingsGoals.size===saved.savingsGoals.length && requests.size===saved.requests.length);
+        check(new Set(budgets.map(b=>b.period+'/'+b.categoryId)).size===budgets.length);
+        for (const [period,amount] of savingsGoals) {
+            check(validPeriod(period));
+            checkAmount(amount);
+        }
+        const plans=new Map([...pending,...paid].map(p=>[p.id,p]));
+        const linked=new Map(paid.map(p=>[p.expenseId,p]));
+        check(linked.size===paid.length);
+        for (const row of expenses) {
+            const plan=linked.get(row.id);
+            if (plan || row.futurePaymentId!=null) {
+                check(plan && plan.id===row.futurePaymentId && plan.amount===row.amount &&
+                    plan.categoryId===row.categoryId && plan.paymentMethodId===row.paymentMethodId);
+                linked.delete(row.id);
+            }
+        }
+        check(!linked.size);
+        for (const e of events) check(plans.has(e.planId) && validDate(e.date) && validDate(e.dueDate) &&
+            priority(e.priority) && ['onTime','late','postponed'].includes(e.kind) && /^h\d+$/.test(e.key));
+        for (const h of history) check(plans.has(h.futurePaymentId) && validDate(h.oldPlannedDate) &&
+            ['postponed','reversed','paid'].includes(h.action) && Number.isFinite(Date.parse(h.createdAt)) &&
+            (h.action==='paid' || validDate(h.newPlannedDate)));
+        for (const key of generated) check(typeof key==='string' && /^\d+\//.test(key) && validDate(key.split('/')[1]));
+        for (const [key,id] of requests) check(typeof key==='string' && Number.isSafeInteger(id) && id>0 && id<sequence);
+    }
     function changePayment(id,operation,body,eventId) {
         const plan = pending.find(p=>p.id===id);
         if (!plan) throw Error('Bu ödeme artık beklemiyor.');
         const dueDate = plan.date;
+        function record(action,newPlannedDate) {
+            history.unshift({futurePaymentId:id,name:plan.name,categoryId:plan.categoryId,amount:plan.amount,
+                action,oldPlannedDate:dueDate,newPlannedDate,createdAt:new Date().toISOString()});
+        }
         let kind;
         if (operation==='undo-postpone') {
             const last=events.find(e=>e.planId===id);
             if (!last || last.kind!=='postponed' || last.key!=='h'+eventId) throw Error('Plan değişti.');
             plan.date=last.dueDate;
+            record('reversed',plan.date);
             events.splice(events.indexOf(last),1);
             return;
         }
         if (operation==='postpone') {
-            if (!(body.newPlannedDate>dueDate && body.newPlannedDate>=today))
+            if (!(validDate(body.newPlannedDate) && body.newPlannedDate>dueDate && body.newPlannedDate>=today))
                 throw Error('İleri bir tarih seç.');
             plan.date=body.newPlannedDate;
+            record('postponed',plan.date);
             kind='postponed';
         } else if (operation==='pay') {
-            if (!body.date || body.date>today) throw Error('Ödeme tarihi bugünden sonra olamaz.');
+            if (!validDate(body.date) || body.date>today) throw Error('Ödeme tarihi bugünden sonra olamaz.');
             if (body.existingExpenseId) {
                 const match=expenses.find(e=>e.id===body.existingExpenseId && !e.futurePaymentId &&
                     e.date===body.date && e.amount===plan.amount && e.categoryId===plan.categoryId &&
                     e.paymentMethodId===plan.paymentMethodId);
                 if (!match) throw Error('Eşleşen gider bulunamadı.');
                 match.futurePaymentId=id;
+                plan.expenseId=match.id;
             } else {
-                expenses.push({id:sequence++,futurePaymentId:id,place:plan.name,categoryId:plan.categoryId,
+                if (!demo && !body.separatePurchase && expenses.some(e=>!e.futurePaymentId && e.date===body.date && e.amount===plan.amount))
+                    throw Error('Aynı tarih ve tutarda gider var. Mevcut gideri seç veya ayrı bir alışveriş olarak kaydet.');
+                const purchase={id:sequence,futurePaymentId:id,place:plan.name,categoryId:plan.categoryId,
                     amount:plan.amount,paymentMethodId:plan.paymentMethodId,date:body.date,
-                    accountId:body.accountId,cardId:body.cardId,installmentCount:body.installmentCount || 1});
+                    accountId:body.accountId,cardId:body.cardId,installmentCount:body.installmentCount ?? 1};
+                checkItem(expenses,purchase);
+                expenses.push(purchase);
+                plan.expenseId=sequence++;
             }
             pending.splice(pending.indexOf(plan),1);
+            paid.push(plan);
+            record('paid',null);
             kind=body.date<=dueDate?'onTime':'late';
         } else throw Error('Geçersiz işlem.');
         events.unshift({key:'h'+sequence++,planId:id,label:plan.name,kind,date:body.date || today,dueDate,
             priority:plan.importanceLevel});
     }
-    function handle(path,method,body) {
+    function handle(path,method,body,requestKey) {
         const [route,query] = path.split('?');
         const params = new URLSearchParams(query);
-        if (route==='account/export' && method==='POST') return structuredClone({
+        if (demo && route==='account/export' && method==='POST') return structuredClone({
             version:1, demo:true, exportedAt:new Date().toISOString(), currency:'TRY',
             savingsGoals:Array.from(savingsGoals,([period,amount])=>({period,amount})),accounts,cards,incomes,expenses,budgets,recurring,payments:pending,history:events,
             expenseCategories,incomeCategories,paymentMethods
@@ -131,65 +251,113 @@ function createDemo(firstMonth) {
         if (route==='dashboard/transactions') return rows(params.get('month'),params.get('kind')==='expense');
         const [type,key,operation] = route.split('/');
         if (type==='savings-goals') {
+            check(validPeriod(key));
             if (method==='DELETE') savingsGoals.delete(key);
-            else if (method==='PUT') savingsGoals.set(key,body.amount);
+            else if (method==='PUT') {
+                checkAmount(body.amount);
+                savingsGoals.set(key,body.amount);
+            }
             return;
         }
-        if (route==='reports/financial-discipline-score') return demoDiscipline(events,pending);
+        if (route==='reports/financial-discipline-score') return demoDiscipline(events,pending,demo);
+        if (route==='recurring-payments/process-due' && method==='POST') return processDue(params.get('automaticOnly')==='true');
         if (type==='future-payments') {
-            if (method==='GET') return pending.map(p=>({...p,status:'pending',plannedDate:p.date}));
+            if (method==='GET') {
+                const start=Number(params.get('offset'));
+                const page=items=>items.slice(start,params.has('limit')?start+Number(params.get('limit')):undefined);
+                if (key==='history') return page(history);
+                const status=params.get('status')==='paid'?'paid':'pending';
+                const tracked=new Set(history.map(h=>h.futurePaymentId));
+                return page((status==='paid'?paid:pending).map(p=>({...p,status,plannedDate:p.date,hasHistory:tracked.has(p.id)}))
+                    .sort((a,b)=>a.date.localeCompare(b.date) || a.id-b.id));
+            }
             if (method==='PATCH') return changePayment(Number(key),operation,body,route.split('/')[3]);
         }
-        const list = {'recurring-payments':recurring,accounts,cards,incomes,expenses,'budget-limits':budgets}[type];
-        if (!Array.isArray(list)) throw Error('Bu özellik için hesap oluştur.');
+        const list = {'future-payments':pending,'recurring-payments':recurring,accounts,cards,incomes,expenses,'budget-limits':budgets}[type];
+        if (!Array.isArray(list)) throw Error('Bu işlem cihaz modunda desteklenmiyor.');
+        const attempt=method==='POST' && requestKey ? type+'/'+requestKey : null;
+        if (attempt && requests.has(attempt)) {
+            const result=list.find(r=>r.id===requests.get(attempt));
+            if (!result) throw Error('Bu kayıt silindi.');
+            return result;
+        }
         const id = Number(key);
         const index = list.findIndex(item=>item.id===id);
         if (method==='GET') {
+            if (list===expenses && params.has('amount')) return expenses.filter(e=>e.amount===Number(params.get('amount')));
             if (list===budgets) return budgets.map(b=>({...b,spentAmount:sum(rows(b.period,true).filter(p=>p.categoryId===b.categoryId))}));
             return list.filter(item=>!item.archived || params.get('includeArchived')==='true');
         }
         if (method!=='POST' && index<0) throw Error('Kayıt bulunamadı.');
+        if (list===expenses && list[index]?.futurePaymentId) throw Error('Bu gider planlı bir ödemeye bağlı.');
+        if (list===pending && history.some(h=>h.futurePaymentId===id)) throw Error('Geçmişi olan plan değiştirilemez.');
+        if (list===accounts || list===cards) check(method!=='DELETE');
         if (method==='DELETE') return list.splice(index,1)[0];
-        const item = {...body,id:method==='POST'?sequence++:id};
+        const item = {...body,id:method==='POST'?sequence:id};
+        if (list===pending) {
+            item.date=list[index]?.date ?? body.plannedDate;
+            delete item.plannedDate;
+            if (list[index]?.recurringPaymentId) {
+                item.recurringPaymentId=list[index].recurringPaymentId;
+                item.name=list[index].name;
+            } else item.name=expenseCategories.find(c=>c.id===body.categoryId)?.name;
+        }
         if (list===recurring) {
             const old = list[index];
             if (operation==='status') {
-                while (body.isActive && old.nextDueDate<today) advance(old);
-                return Object.assign(old,body);
+                check(typeof body.isActive==='boolean');
+                while (body.isActive && old.automatic && old.nextDueDate<today) advance(old);
+                return Object.assign(old,{isActive:body.isActive});
             }
-            if (item.nextDueDate<today) throw Error('Bugün veya sonraki bir tarih seç.');
+            if (item.automatic && item.nextDueDate<today) throw Error('Bugün veya sonraki bir tarih seç.');
             item.isActive = old?.isActive ?? true;
-            item.anchor = old?.nextDueDate===item.nextDueDate?old.anchor:Number(item.nextDueDate.slice(-2));
+            item.anchor = old?.nextDueDate===item.nextDueDate && old.frequency===item.frequency?old.anchor:Number(item.nextDueDate.slice(-2));
         }
-        if (operation==='archive') return Object.assign(list[index],{archived:body.archived});
+        if (operation==='archive') {
+            check((list===accounts || list===cards) && typeof body.archived==='boolean');
+            return Object.assign(list[index],{archived:body.archived});
+        }
+        check(method==='PUT' || (method==='POST' && key===undefined));
         if (list===accounts || list===cards) {
-            if (!item.name || item.name.replace(/\D/g,'').length>=12) throw Error('Yalnızca bir ad girin.');
+            item.archived = list[index]?.archived || false;
+            checkItem(list,item);
             if (list.some(a=>a.id!==id && a.name.toLocaleLowerCase('tr')===item.name.toLocaleLowerCase('tr')))
                 throw Error('Bu ad zaten kayıtlı.');
-            item.archived = list[index]?.archived || false;
         } else {
-            if (!(item.amount>0 && item.amount<=99999999.99)) throw Error('Geçerli bir tutar girin.');
             if (list===budgets && budgets.some(b=>b.id!==id && b.categoryId===item.categoryId && b.period===item.period))
                 throw Error('Bu kategori için zaten bir sınır var.');
-            if (list===expenses) item.installmentCount ||= 1;
-            if (index>=0 && !item.clearSource && !item.cardId && !item.accountId) {
+            if (list===expenses) {
+                check(item.futurePaymentId==null);
+                item.installmentCount ??= 1;
+            }
+            if ((list===expenses || list===incomes) && index>=0 && !item.clearSource && !item.cardId && !item.accountId &&
+                item.paymentMethodId===list[index].paymentMethodId) {
                 item.cardId = list[index].cardId;
                 item.accountId = list[index].accountId;
             }
+            checkItem(list,item);
         }
-        if (index<0) list.push(item);
+        if (index<0) {
+            list.push(item);
+            sequence++;
+            if (attempt) requests.set(attempt,item.id);
+        }
         else list[index] = item;
         return item;
     }
-    return handle;
+    if (demo) return handle;
+    const local=async (path,method='GET',body,requestKey)=>structuredClone(handle(path,method,body,requestKey));
+    local.snapshot=()=>structuredClone({version:1,sequence,accounts,cards,incomes,expenses,budgets,recurring,
+        pending,paid,events,history,savingsGoals:[...savingsGoals],generated:[...generated],requests:[...requests]});
+    return local;
 }
 
-function demoDiscipline(events,pending) {
-    const sample = [['Ev kirası','onTime',-12],['Elektrik','onTime',-19],
+function demoDiscipline(events,pending,demo=true) {
+    const sample = demo ? [['Ev kirası','onTime',-12],['Elektrik','onTime',-19],
         ['Telefon','onTime',-26],['Ev kirası','onTime',-43]].map(([label,kind,offset],i)=>{
         const date=shift(today,0,offset);
         return {key:'demo'+i,kind,label,date,dueDate:date,priority:'medium'};
-    });
+    }) : [];
     const overdue=pending.filter(p=>p.date<today).map(p=>({key:'pending'+p.id,kind:'overdue',correctablePlanId:p.id,
         label:p.name,priority:p.importanceLevel,date:p.date,dueDate:p.date}));
     const weights={onTime:[3,5,8],late:[-3,-6,-10],postponed:[-2,-4,-7],overdue:[-5,-10,-15]};
@@ -197,6 +365,7 @@ function demoDiscipline(events,pending) {
     const recent = events.map(e=>({...e,correctablePlanId:editable.delete(e.planId) && e.kind==='postponed'?e.planId:null}));
     const effects=[...overdue,...recent.filter(e=>e.date>=shift(today,0,-89) && e.date<=today),...sample]
         .map(e=>({...e,points:weights[e.kind][['low','medium','high'].indexOf(e.priority)]}));
+    if (!effects.length) return {effects};
     const count=kind=>effects.filter(e=>e.kind===kind).length;
     const rawScore=70+effects.reduce((sum,e)=>sum+e.points,0);
     return {rawScore,score:Math.min(100,Math.max(0,rawScore)),onTimePayments:count('onTime'),

@@ -19,6 +19,9 @@ tests/
 *.user
 *.suo
 .secrets/
+artifacts/
+.wrangler/
+**/*.finbudget
 
 # Sertifikalar ve özel anahtarlar
 **/*.pfx

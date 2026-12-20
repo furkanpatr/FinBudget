@@ -9,7 +9,7 @@ Raporda etkilenen sürümü, olası etkiyi ve sorunu izole bir ortamda sentetik 
 ## Kurulum güvenliği
 
 - Test ve gerçek veritabanlarını ayrı tut. API’yi sınırlı yetkili rolle çalıştır.
-- Parolaları, sertifikaları, yedekleri ve kullanım raporlarını depodan uzak tut. Yanlışlıkla paylaşılan sırları iptal edip yenile.
+- Parolaları, sertifikaları, ve yedekleri depodan uzak tut. Yanlışlıkla paylaşılan sırları iptal edip yenile.
 - İnternet erişiminden önce HTTPS, güvenilir vekil, istek sınırları, veri geri yükleme ve hesap silme davranışlarını ayrı bir ortamda doğrula.
 
 [Anahtar ve yedek yönetimi](docs/secret-management.md) · [PostgreSQL rolleri](docs/database-roles.md)

@@ -4,6 +4,7 @@ WORKDIR /src
 
 COPY tools/FinBudget.Migrations/ tools/FinBudget.Migrations/
 COPY Database/Migrations/ Database/Migrations/
+COPY Helpers/ProfileCipher.cs Helpers/
 
 RUN dotnet publish tools/FinBudget.Migrations/FinBudget.Migrations.csproj -c Release -o /app/publish
 

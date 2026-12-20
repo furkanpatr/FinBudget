@@ -10,7 +10,7 @@ Her ortam için FinBudget’a ayrılmış bir PostgreSQL 18 sunucusu kullanın. 
 
 API hesabı kategorileri ve ödeme yöntemlerini okuyabilir. Kullanıcı, belge aktarımı, ödeme bağlantısı ve ödeme geçmişi tablolarında okuma ve ekleme yapabilir. Altı mali kayıt tablosunda ayrıca güncelleme ve silme yetkisi vardır. Hesap ve kart adlarını okuyabilir, ekleyebilir ve güncelleyebilir. Adları arşivlemek geçmiş kayıtları korur. Kayıt sahipliğini ve ödenmiş kayıtları API denetler.
 
-Kullanıcı tablosunda güncelleme yalnız parola ve kurtarma özeti sütunlarıyla sınırlıdır. API, tekrar denetimi kayıtlarını ve veri koruma anahtarlarını okuyup ekleyebilir. Şifreli bildirim kaydını güncelleyebilir. Cihaz oturumlarını okuyabilir, oluşturabilir ve iptal edebilir. Hesap silme ve özellik sayma işlemleri için ayrı işlevler kullanılır. Güncel izinler [grants.sql](../Database/Roles/grants.sql) dosyasındadır.
+Kullanıcı tablosunda güncelleme yalnız parola ve kurtarma özeti sütunlarıyla sınırlıdır. API, tekrar denetimi kayıtlarını ve veri koruma anahtarlarını okuyup ekleyebilir. Şifreli bildirim kaydını güncelleyebilir. Cihaz oturumlarını okuyabilir, oluşturabilir ve iptal edebilir. Hesap silme işlemi için ayrı bir işlev kullanılır. Güncel izinler [grants.sql](../Database/Roles/grants.sql) dosyasındadır.
 
 Yönetilen bir veritabanı için [ayrı kurulum rehberini](managed-postgresql.md) izleyin.
 

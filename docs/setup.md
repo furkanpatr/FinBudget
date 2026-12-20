@@ -4,6 +4,8 @@
 
 ## Bilgisayarda kurulum
 
+**Profil anahtarı** için [geçiş notlarını](database-migrations.md) okuyun. İlk kurulumda 32 rastgele baytı 64 onaltılık karakter olarak üretip ayrı bir parola kasasına kaydedin. Her geçiş ve API başlangıcında aynı değeri güvenli ortamdan `FINBUDGET_PROFILE_KEY` olarak sağlayın. Var olan anahtarın üzerine yazmayın. Docker dışındaki .NET komutları `.env` dosyasını kendiliğinden okumaz.
+
 .NET 10 SDK ve FinBudget’a ayrılmış bir PostgreSQL 18 kurulumu gerekir.
 
 **1. Veritabanını hazırlayın.** Yönetici hesabıyla `finbudget` veritabanını oluşturun. [Rol kurulum rehberine](database-roles.md) göre iki hesap hazırlayın. `finbudget_migrator` tabloları oluşturur ve günceller. API ise `finbudget_runtime` hesabını kullanır.
@@ -48,6 +50,8 @@ dotnet run --project FinBudget.Api.csproj
 [İlk isteğinizi](api.md) göndermek için sunucunun açılmasını bekleyin. Varsayılan HTTP profili `http://localhost:5099` adresini kullanır.
 
 ## Docker ile kurulum
+
+API ve geçiş hizmeti aynı kalıcı `FINBUDGET_PROFILE_KEY` değerini ister. Yalnızca yeni kurulumda `[Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))` ile üretin. JWT anahtarından ayrı tutun. Yerel Compose için Git dışında kalan ve erişimi sınırlandırılmış `.env` dosyasını kullanabilirsiniz. [Kişisel veri ve yayın kontrollerini](privacy-operations.md) tamamlamadan kullanıcı kaydı almayın.
 
 Docker Desktop ve Docker Compose gerekir. Eski bir Docker veri birimini kullanacaksanız önce [geçiş rehberini](database-roles.md) okuyun.
 

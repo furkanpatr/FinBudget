@@ -30,9 +30,8 @@ try {
     docker exec $id sh -ec 'for i in $(seq 1 60); do if pg_isready -h 127.0.0.1 -U postgres >/dev/null; then exit 0; fi; sleep 1; done; exit 1'
     docker exec $id pg_restore --schema=public -U postgres -d postgres --exit-on-error --single-transaction --no-privileges --no-owner /tmp/restore.dump
     $count=docker exec $id psql -X -U postgres -Atc 'SELECT count(*) FROM public.schemaversions'
-    if([int]$count -lt 18){throw 'Unexpected schema'}
-    docker exec $id psql -X -U postgres -Atc "SELECT day, feature, uses, 'public.add_feature_usage(date,text,bigint)'::regprocedure FROM public.feature_usage LIMIT 0"
-    if($LASTEXITCODE -ne 0){throw 'Unexpected usage schema'}
+    if([int]$count -lt 20){throw 'Unexpected schema'}
+    docker exec $id psql -X -U postgres -Atc 'SELECT profile_data,email_lookup FROM public.users LIMIT 0'
     docker exec $id psql -X -U postgres -Atc 'SELECT token_hash, session_id, user_id, credential, expires_at FROM public.device_sessions LIMIT 0'
     if($LASTEXITCODE -ne 0){throw 'Unexpected device session schema'}
     if($Fixture){

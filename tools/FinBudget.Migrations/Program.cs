@@ -69,6 +69,8 @@ if (!isTestDatabase && !isMainDatabaseAuthorized)
 
 try
 {
+    var key = Environment.GetEnvironmentVariable("FINBUDGET_PROFILE_KEY");
+    var cipher = key is null && isTestDatabase ? null : new FinBudget.Api.Helpers.ProfileCipher(key);
     var result = MigrationRunner.Run(connectionString);
     if (!result.Successful)
     {
@@ -76,8 +78,15 @@ try
         return 1;
     }
 
+    if (cipher != null)
+        ProfileUpgrade.Run(connectionString, cipher, Environment.GetEnvironmentVariable("FINBUDGET_CONVERT_PROFILES")=="YES");
     Console.WriteLine($"Migration başarıyla tamamlandı. Uygulanan script: {result.Scripts.Count()}");
     return 0;
+}
+catch (System.Security.Cryptography.CryptographicException)
+{
+    Console.Error.WriteLine("Profil anahtarı veya kayıt bütünlüğü doğrulanamadı.");
+    return 1;
 }
 catch (InvalidOperationException exception)
 {

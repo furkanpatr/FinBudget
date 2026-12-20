@@ -9,12 +9,7 @@ BEGIN
     IF current_database() <> 'finbudget_automated_test' OR current_user <> 'finbudget_runtime' THEN
         RAISE EXCEPTION 'Permission probes require the isolated runtime test account';
     END IF;
-    PERFORM public.add_feature_usage((statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date,'income_add',1);
     FOREACH probe IN ARRAY ARRAY[
-        'SELECT * FROM public.feature_usage LIMIT 0',
-        'INSERT INTO public.feature_usage SELECT current_date, ''income_add'', 1 WHERE false',
-        'UPDATE public.feature_usage SET uses = 1 WHERE false',
-        'DELETE FROM public.feature_usage WHERE false',
         'SELECT 1 FROM public.schemaversions LIMIT 0',
         'UPDATE public.categories SET name = name WHERE false',
         'UPDATE public.income_categories SET name = name WHERE false',

@@ -27,6 +27,8 @@ services:
       FINBUDGET_DB_PASSWORD: ${FINBUDGET_MIGRATOR_PASSWORD:?Migrator password is required}
       FINBUDGET_ALLOW_DOCKER_DB: "YES"
       FINBUDGET_ALLOW_MAIN_DB: "YES"
+      FINBUDGET_PROFILE_KEY: "${FINBUDGET_PROFILE_KEY:?Profile key is required}"
+      FINBUDGET_CONVERT_PROFILES: "${FINBUDGET_CONVERT_PROFILES:-NO}"
     depends_on:
       db:
         condition: service_healthy
@@ -69,6 +71,10 @@ services:
       - dp_cert_password
     environment:
       ASPNETCORE_HTTP_PORTS: "8080"
+      FINBUDGET_PRIVACY_EMAIL: "${FINBUDGET_PRIVACY_EMAIL:-}"
+      FINBUDGET_CONTROLLER: "${FINBUDGET_CONTROLLER:-}"
+      FINBUDGET_CONTACT_ADDRESS: "${FINBUDGET_CONTACT_ADDRESS:-}"
+      FINBUDGET_PROFILE_KEY: "${FINBUDGET_PROFILE_KEY:?Profile key is required}"
       ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=finbudget;Username=finbudget_runtime"
       FINBUDGET_DB_PASSWORD: ${FINBUDGET_RUNTIME_PASSWORD:?Runtime password is required}
       Jwt__Key: "${FINBUDGET_JWT_KEY:?JWT secret is required}"

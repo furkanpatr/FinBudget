@@ -48,9 +48,10 @@ public class AccountDataTests
         file.EnsureSuccessStatusCode();
         Assert.True(file.Headers.CacheControl?.NoStore);
         var text=await file.Content.ReadAsStringAsync();
-        foreach(var secret in new[]{"password_hash","recovery_hash","document_hash",endpoint,"Private account"})
+        foreach(var secret in new[]{"password_hash","recovery_hash","document_hash","email_lookup","profile_data",endpoint,"Private account"})
             Assert.DoesNotContain(secret,text);
         var data=JsonSerializer.Deserialize<JsonElement>(text);
+        Assert.Contains("@",data.GetProperty("profile").GetProperty("email").GetString());
         Assert.Equal(123.45m,Assert.Single(data.GetProperty("savingsGoals").EnumerateArray()).GetProperty("amount").GetDecimal());
         Assert.Equal(323.45m,data.GetProperty("incomes").EnumerateArray().Sum(i=>i.GetProperty("amount").GetDecimal()));
         Assert.Equal(34.56m,data.GetProperty("expenses")[0].GetProperty("amount").GetDecimal());

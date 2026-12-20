@@ -18,7 +18,7 @@ DECLARE
     application_tables constant text[] := ARRAY[
         'budget_limits', 'categories', 'expenses', 'expense_imports', 'payment_expenses', 'future_payment_history', 'future_payments',
         'income_categories', 'incomes', 'payment_methods', 'recurring_payments', 'users', 'accounts', 'cards', 'savings_goals',
-        'create_requests', 'protection_keys', 'push_state', 'device_sessions', 'feature_usage'
+        'create_requests', 'protection_keys', 'push_state', 'device_sessions'
     ];
 BEGIN
     IF current_database() NOT IN ('finbudget', 'finbudget_automated_test') THEN
@@ -95,7 +95,7 @@ BEGIN
         IF relation_owner IS DISTINCT FROM migrator_role THEN
             RAISE EXCEPTION 'public.% is missing or not owned by finbudget_migrator', table_name;
         END IF;
-        IF table_name IN ('create_requests', 'protection_keys', 'push_state', 'device_sessions', 'feature_usage') THEN
+        IF table_name IN ('create_requests', 'protection_keys', 'push_state', 'device_sessions') THEN
             CONTINUE;
         END IF;
         IF pg_get_serial_sequence(
@@ -127,7 +127,6 @@ BEGIN
         ]
         LOOP
             permitted := CASE
-                WHEN relation.relname = 'feature_usage' THEN false
                 WHEN relation.relname IN ('categories', 'payment_methods', 'income_categories')
                     THEN privilege = 'SELECT'
                 WHEN relation.relname IN ('users', 'future_payment_history', 'expense_imports', 'payment_expenses', 'create_requests', 'protection_keys')
@@ -172,18 +171,6 @@ BEGIN
     IF NOT has_function_privilege(runtime_role,'public.delete_finbudget_account(integer,text)','EXECUTE')
        OR has_function_privilege(runtime_role,'public.delete_finbudget_account(integer,text)','EXECUTE WITH GRANT OPTION') THEN
         RAISE EXCEPTION 'Unexpected account removal privileges';
-    END IF;
-    IF NOT EXISTS (
-        SELECT FROM pg_proc p
-        WHERE p.oid = 'public.add_feature_usage(date,text,bigint)'::regprocedure
-          AND p.proowner = migrator_role AND p.prosecdef
-          AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp']
-          AND has_function_privilege(runtime_role,p.oid,'EXECUTE')
-          AND NOT has_function_privilege(runtime_role,p.oid,'EXECUTE WITH GRANT OPTION')
-          AND NOT EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner)))
-                          WHERE grantee NOT IN (runtime_role, migrator_role))
-    ) THEN
-        RAISE EXCEPTION 'Unexpected usage function owner, path or privileges';
     END IF;
 END;
 $verify$;

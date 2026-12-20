@@ -1,12 +1,12 @@
 # FinBudget gizlilik metni
 
-Son güncelleme 19 Aralık 2026
+Son güncelleme 20 Aralık 2026
 
 Bu metin FinBudget’ın kaynak koduyla gelen veri işleme davranışını açıklar. Verilerini kullandığın FinBudget sunucusunun işletmecisi yönetir. Kendi sunucunu çalıştırıyorsan veriler seçtiğin altyapıda kalır. Projenin kaynak kodunu GitHub’dan indirmek, bütçe kayıtlarını GitHub’a veya proje geliştiricilerine göndermez.
 
 ## Hesap ve bütçe bilgileri
 
-Kayıt sırasında ad, soyad, e-posta ve şifre istenir. Telefon numarası isteğe bağlıdır. Girişini doğrulamak için şifrenin özeti saklanır. Kurtarma kodu oluşturursan sunucuda yalnızca kodun özeti tutulur. Kodunu güvenli bir yerde sakla.
+Kayıt sırasında ad, soyad, e-posta ve şifre istenir. Telefon numarası isteğe bağlıdır. Güncel sürüm yeni hesapların adını, soyadını, e-postasını ve varsa telefonunu birlikte şifreler. Giriş ve hesap kurtarma için e-postanın anahtarlı özetleri saklanır. Sunucu yetkili işlemlerde profili çözebilir. Bu koruma uçtan uca şifreleme değildir. Şifre ve kurtarma kodunun yalnızca doğrulamaya yarayan özetleri saklanır.
 
 Girdiğin tutarlar, tarihler, kategoriler, açıklamalar, hesap ve kart adları, taksitler, bütçeler, birikim hedefleri ve ödeme geçmişi paneli ve raporları oluşturmak için veritabanına kaydedilir. Tekrar gönderilen işlemleri ayırt etmek için bazı kayıtlarda işlem anahtarı, içerik özeti ve kayıt numarası da saklanır. Hesap veya kart adına banka şifresi, kart numarası ya da güvenlik kodu yazma.
 
@@ -22,7 +22,7 @@ Onayladığın satırların işlem bilgileri, tekrar aktarımı önlemek için b
 
 Girişten sonra erişim belirteci sayfa belleğinde tutulur. HTTPS üzerinden “Bu cihazda 30 gün açık kal” seçeneğini kullanırsan tarayıcıya 30 günlük bir oturum çerezi kaydedilir. Bu seçenek ana ekrandan açılan uygulamada varsayılan olarak açıktır. Sunucuda cihaz sırrının özeti ve oturumu doğrulamak için gereken kayıt bulunur. Çıkış yapmak bu cihazın kalıcı oturumunu iptal eder. Bağlantı yoksa sunucudaki iptal işlemi bağlantı geri geldiğinde veya sonraki açılışta yeniden denenir. Şifreni sıfırlamak önceki oturumlarını geçersiz kılar.
 
-Tarayıcı tema ve kullanım istatistiği tercihlerini saklayabilir. Bağlantısız çıkışın unutulmaması için yerel depolamaya ve HTTPS üzerinde en fazla 30 günlük bir çereze kişisel bilgi taşımayan bir çıkış işareti yazılır. Başarılı çıkış veya yeni giriş bu işareti kaldırır. Aynı tarayıcıdaki sekmelere hesap değişikliği duyurulur. Bu duyuruda hesap bilgileri paylaşılmaz.
+Tarayıcı tema tercihini saklayabilir. Bağlantısız çıkışın unutulmaması için yerel depolamaya ve HTTPS üzerinde en fazla 30 günlük bir çereze kişisel bilgi taşımayan bir çıkış işareti yazılır. Başarılı çıkış veya yeni giriş bu işareti kaldırır. Aynı tarayıcıdaki sekmelere hesap değişikliği duyurulur. Bu duyuruda hesap bilgileri paylaşılmaz.
 
 Okunan bildirimler için özetlenmiş işaretler ve son finansal disiplin puanlarına ilişkin bazı bilgiler tarayıcıda hesaba göre saklanır. Bildirimlerin ödeme adı, tutarı veya vade tarihi bu kayda yazılmaz. Çıkışta o hesaba ait yerel bildirim kaydı kaldırılır. Ortak cihazlarda bildirimleri kapat, çıkışın tamamlandığını doğrula ve tarayıcının site verilerini temizle.
 
@@ -32,15 +32,15 @@ Okunan bildirimler için özetlenmiş işaretler ve son finansal disiplin puanla
 
 Çıkış yaptıktan sonra da hatırlatmalar sürebilir. Durdurmak için Ayarlar bölümünden bildirimleri kapat. Tarayıcı veya işletim sistemi ayarlarından izni geri alabilirsin.
 
-## Kullanım istatistikleri
-
-FinBudget hangi özelliklerin kullanıldığını anlamak için başarılı işlemleri ve bölüm geçişlerini sayar. İstatistikler varsayılan olarak açıktır. Analitik tablosunda yalnızca İstanbul takvim günü, özellik kodu ve toplam kullanım sayısı bulunur. Kişi, cihaz, IP adresi, tutar, açıklama, belge veya işlem saati bu tabloya yazılmaz. Tekil kullanıcı profili oluşturulmaz.
-
-Ayarlar → Gizlilik bölümünden bu tarayıcı için katkıyı kapatabilirsin. Tarayıcının Do Not Track veya Global Privacy Control tercihi açıkken de sayım yapılmaz. Önceki toplamlar kişiyle eşleştirilemediğinden hesap silindiğinde değişmez. Her başarılı sayaç aktarımında son 90 takvim gününden eski toplamlar temizlenir.
-
 ## Sunucu kayıtları ve hizmet sağlayıcılar
 
 Sunucu bağlantı sırasında IP adresini alır ve belirli istekleri sınırlamak için kullanabilir. Uygulamanın olağan istek günlüğünde zaman, HTTP yöntemi, adres şablonu, yanıt durumu, süre ve teknik izleme numarası bulunur. Hata kayıtları, ters vekil, barındırma ve yedekleme hizmetleri ayrıca teknik veri işleyebilir. Bunların erişim kuralları, konumu ve saklama süreleri kuruluma bağlıdır.
+
+## Toplama yöntemi ve işleme amaçları
+
+Bilgiler formlardan, yüklediğin belgelerden ve tarayıcının sunucuya ilettiği isteklerden elektronik olarak alınır. Hesap açma, giriş, bütçe yönetimi ve istediğin raporların oluşturulması hizmetin sunulması içindir. Erişim kontrolleri ve sınırlı teknik kayıtlar kötüye kullanımı önlemeye, başvuru kayıtları ise taleplerini yanıtlamaya yarar. Bütçe kayıtları profil şifrelemesinin kapsamı dışındadır.
+
+Bu kurulumun işletmecisi hizmeti açmadan önce her amaç için geçerli hukuki sebebi, alıcıları, günlük ve yedek sürelerini açıklamalıdır. Sunucu ve yedekler Türkiye’de tutulsa bile bildirim, DNS, e-posta ve teknik destek sağlayıcıları yurt dışında veri işleyebilir. Bir tarayıcı izni tek başına yurt dışı aktarımına hukuki dayanak oluşturmaz.
 
 ## Verilerini indirme ve silme
 
@@ -50,6 +50,8 @@ Ayarlar bölümünde “Verilerimi indir” ile hesap ve bütçe bilgilerini JSO
 
 ## Sorular ve başvurular
 
-Verilerin hakkında bilgi almak, eksik veya yanlış bilgilerin düzeltilmesini ya da kayıtların silinmesini istemek için kullandığın sunucunun işletmecisine özel bir kanaldan ulaş. Proje deposundaki herkese açık tartışmalar kişisel başvurular için uygun değildir.
+KVKK kapsamında verilerinin işlenip işlenmediğini, hangi amaçla kullanıldığını, amaca uygunluğunu ve yurt içinde veya dışında kimlere aktarıldığını sorabilirsin. Yanlış veya eksik kayıtların düzeltilmesini, koşulları oluştuğunda silinmesini veya yok edilmesini ve bu işlemlerin verileri alan kişilere bildirilmesini isteyebilirsin. Yalnızca otomatik değerlendirmeden doğan aleyhine bir sonuca itiraz edebilir, hukuka aykırı işlem nedeniyle uğradığın zararın giderilmesini talep edebilirsin.
+
+Başvurunda talebini açıkça belirt. Kimliğinin doğrulanması için gereken bilgiler güvenli bir kanaldan istenebilir. Herkese açık proje sayfalarında kişisel bilgi paylaşma. Usulüne uygun başvurular en kısa sürede ve en geç 30 gün içinde yanıtlanır. Kanundaki koşullar dahilinde Kişisel Verileri Koruma Kuruluna şikâyet hakkın vardır.
 
 Bu sürüm genel kurulum açıklamasıdır. Başkalarına hizmet sunan işletmeci, kayıt almadan önce kendi kimliğini ve başvuru kanalını, veri işleme amaçlarını ve hukuki sebeplerini, erişen tarafları, olası yurt dışı aktarımları, saklama sürelerini ve kullanıcı haklarını kendi kurulumuna göre açıklamalıdır.

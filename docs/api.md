@@ -1,6 +1,5 @@
 # API kullanımı
 
-[Özellik sayaçları, gizlilik tercihleri ve yerel rapor](feature-usage.md)
 
 | İşlem | API yolu |
 | --- | --- |

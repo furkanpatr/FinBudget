@@ -1,5 +1,17 @@
 # Veritabanı güncellemeleri
 
+## 019 ve 020 için bakım planı
+
+019, profil verisi ve e-posta arama özeti için iki alan ekler. 020, daha önce 018 ile kurulmuş olan kullanım tablosunu ve işlevini kaldırır. Eski toplamlar silinir. Finansal tablolar bu silme işlemine dahil değildir. Uygulanan geçiş dosyalarını değiştirmeyin.
+
+1. API’yi durdurun. Veritabanını, anahtar birimini ve PFX dosyasını yedekleyip ayrı ortamda geri yükleyin. Eski yedeklerin açık kimlik bilgisi içerebileceğini dikkate alın. Yedekleri şifreleyin.
+2. Yeni kurulumda yalnızca bir kez üretilen 32 baytlık rastgele profil anahtarını 64 onaltılık karakter biçiminde güvenli bir kasada saklayın. Geçiş aracına ve API’ye aynı `FINBUDGET_PROFILE_KEY` değerini sağlayın. Bu değer JWT veya sertifika parolası değildir. Kaybolursa profil ve e-posta araması kurtarılamaz. Rastgele yenilemeyin.
+3. Önce eski kayıtların kopyasında deneyin. Eski açık profiller varsa yalnızca dönüşüm çalıştırması için `FINBUDGET_CONVERT_PROFILES=YES` ayarlayın. Geçiş aracını şema sahibiyle çalıştırın ve bayrağı kaldırın. Bu yetki API’ye verilmez. SQL adımları profil dönüşümünden önce tamamlanır. Dönüşüm izni yoksa eski profiller değişmez, ancak 020 uygulanmış olabilir.
+4. Dönüşüm kullanıcı tablosuna yazmayı kilitler. Kayıtlar 200 satırlık gruplarda okunur. Profil şifrelenir, çözülerek doğrulanır ve aynı işlem içinde açık alanlar temizlenir. Sonunda iki yeni sütun zorunlu hale gelir. Hata halinde profil işlemi geri alınır. SQL geçiş günlüğü ayrı tutulur. Sorunu düzeltip aynı anahtarla yeniden çalıştırın.
+5. Yetkileri doğrulayın. Açık ad, soyad, telefon veya korumasız profil kalmadığını kontrol edin. Giriş, cihaz oturumu, kurtarma ve veri indirme denemesi yapın. Eski uygulama sürümüne dönüş gerekiyorsa yazmayı kesip doğrulanan geçiş öncesi yedeği ayrı bir veritabanına geri yükleyin.
+
+Fiziksel disk, WAL, geçici belge dosyaları ve yedekler için ayrıca şifreli depolama gerekir. Profil dönüşümü önceki disk sayfalarını ya da yedekleri fiziksel olarak silmez.
+
 DbUp, [SQL dosyalarını](../Database/Migrations) sırayla çalıştırır. Daha önce uyguladığı dosyaları tekrar çalıştırmaz. İlk üç dosya tabloları, başlangıç verilerini ve düzenli ödeme gününü hazırlar.
 
 - **004** öncesinde [gelir kontrol sorgusunu](../tools/check-income-amounts.sql) çalıştırın. Geçersiz tutar varsa güncelleme bu kayıtları değiştirmeden durur. Önceki adımlar geri alınmaz. Kayıtları veri sahibiyle inceleyin. Daha önce yuvarlanmış tutarların ilk değeri kayıttan bulunamaz.
@@ -22,7 +34,7 @@ DbUp, [SQL dosyalarını](../Database/Migrations) sırayla çalıştırır. Daha
 - **015** yönetilen kurulumdaki şifreli bildirim kayıtlarını ve veri koruma anahtarlarını saklar. Yerel cihaz dosyalarını otomatik taşımaz. Sertifika ve parolasını ayrı yedekleyin.
 - **016** tarih sorguları için beş indeks ekler. Kilit bekleme sınırı beş saniyedir. Yazmaları bekletebileceği için bakım aralığı planlayın.
 - **017** isteğe bağlı 30 günlük cihaz oturumlarını ve iki indeksi ekler. Eski sürüme dönerken etkin oturumların nasıl iptal edileceğini önceden planlayın.
-- **018** [özellik sayaçlarını](feature-usage.md) ve toplama işlevini ekler. Uygulama rolünün toplamları okuma veya tabloyu doğrudan değiştirme yetkisi yoktur. Eski sürüme dönüşte rapor tablosunu koruyun.
+- **018** eski kurulumlarda uygulandığı için geçmişte korunur. **020** bu adımın oluşturduğu işlevi ve tabloyu tüm satırlarıyla kaldırır.
 
 Her yükseltmeden önce [yedek ve geri yükleme denemesi](secret-management.md) yapın. Geçiş sonrasında [rol yetkilerini](database-roles.md) yeniden uygulayıp doğrulayın. Geri dönüş gerekirse yazmaları durdurun, uyumlu uygulamayı ve yedeği önce ayrı bir ortamda sınayın. Uygulanmış SQL dosyalarını veya geçiş günlüğünü elle değiştirmeyin.
 

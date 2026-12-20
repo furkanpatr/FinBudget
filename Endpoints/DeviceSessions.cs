@@ -28,8 +28,7 @@ internal static class DeviceSessions
     private static IResult Issue(IConfiguration config, int id, string email, string stamp, Guid? device)
     {
         var claims = new List<Claim> {
-            new("credential", stamp), new(ClaimTypes.NameIdentifier, id.ToString()),
-            new(ClaimTypes.Email, email)
+            new("credential", stamp), new(ClaimTypes.NameIdentifier, id.ToString())
         };
         if (device.HasValue) claims.Add(new Claim("device", device.Value.ToString()));
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(config["Jwt:Key"]!));
@@ -92,7 +91,7 @@ internal static class DeviceSessions
             await using var db = new NpgsqlConnection(config.GetConnectionString("DefaultConnection"));
             await db.OpenAsync(ct);
             await using var cmd = new NpgsqlCommand("""
-                SELECT u.id,u.email,u.password_hash,s.session_id,s.credential
+                SELECT u.id,u.email,u.password_hash,s.session_id,s.credential,u.profile_data
                 FROM public.device_sessions s JOIN public.users u ON s.user_id=u.id
                 WHERE s.token_hash=@hash AND s.expires_at>now()
                 """, db);
@@ -100,7 +99,9 @@ internal static class DeviceSessions
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct) || reader.GetString(4) != RecoveryEndpoints.Stamp(reader.GetString(2),config))
                 return Results.Unauthorized();
-            return Issue(config,reader.GetInt32(0),reader.GetString(1),reader.GetString(4),reader.GetGuid(3));
+            var profile = context.RequestServices.GetRequiredService<FinBudget.Api.Helpers.ProfileCipher>()
+                .Open(reader.GetString(1),reader.GetFieldValue<byte[]>(5));
+            return Issue(config,reader.GetInt32(0),profile.Email,reader.GetString(4),reader.GetGuid(3));
         });
 
         app.MapPost("/api/auth/logout", async (HttpContext context, IConfiguration config, CancellationToken ct) =>
