@@ -2,9 +2,13 @@
 
 [English](README.md) · **Türkçe**
 
+![C#](https://img.shields.io/badge/C%23-68217A?style=flat) ![.NET 10](https://img.shields.io/badge/.NET%2010-512BD4?style=flat&logo=dotnet&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?style=flat&logo=postgresql&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-086DD7?style=flat&logo=docker&logoColor=white) ![xUnit](https://img.shields.io/badge/xUnit-38516B?style=flat)
+
 Gelir ve giderlerini kaydet, taksitlerin aylık bütçene etkisini gör ve yaklaşan ödemelerini tek panelden takip et. FinBudget, telefon ve bilgisayar tarayıcılarında çalışan açık kaynaklı bir kişisel bütçe uygulamasıdır.
 
 [Cihaz sürümü](docs/device.md) · [Sunucu kurulumu](docs/setup.md) · [API](docs/api.md) · [Gizlilik](PRIVACY.md) · [Katkı](CONTRIBUTING.md) · [MIT lisansı](LICENSE)
+
+![FinBudget demo panelinde aylık bütçe özeti, işlemler ve taksit bilgileri](assets/finbudget-dashboard.jpg)
 
 ## Hangi sürümü seçmelisin?
 

@@ -2,9 +2,13 @@
 
 **English** · [Türkçe](README.tr.md)
 
+![C#](https://img.shields.io/badge/C%23-68217A?style=flat) ![.NET 10](https://img.shields.io/badge/.NET%2010-512BD4?style=flat&logo=dotnet&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?style=flat&logo=postgresql&logoColor=white) ![Docker](https://img.shields.io/badge/Docker-086DD7?style=flat&logo=docker&logoColor=white) ![xUnit](https://img.shields.io/badge/xUnit-38516B?style=flat)
+
 Track income and expenses, see how installment payments affect your monthly budget, and check upcoming bills in one dashboard. FinBudget is an open-source personal budgeting app for mobile and desktop browsers.
 
 [Device edition](docs/device.md) · [Server setup](docs/setup.md) · [API](docs/api.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+
+![FinBudget demo dashboard showing monthly totals, transactions and installment details](assets/finbudget-dashboard.jpg)
 
 ## Choose an edition
 
