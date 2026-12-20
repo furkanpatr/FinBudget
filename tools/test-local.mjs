@@ -7,14 +7,21 @@ import {join,extname} from 'node:path';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import {updateFixture,seedUpdateData,exerciseUpdate,updateState} from './test-device-update.mjs';
 
 const folder=mkdtempSync(join(tmpdir(),'finbudget-local-'));
 const failures=[];
 const wranglerPort=process.env.FINBUDGET_LOCAL_WRANGLER_PORT;
 if(wranglerPort) assert.match(wranglerPort,/^[1-9]\d{3,4}$/);
+const fixture=wranglerPort?null:{...updateFixture(),stage:'previous'};
 const server=createServer((req,res)=>{
     const path=req.url.split('?')[0];
     if(path.includes('/api/')) failures.push(path);
+    if(fixture?.stage==='disconnected') return res.writeHead(503).end();
+    if(fixture?.stage==='broken' && path==='/app/panel.css') {
+        fixture.interrupted=true;
+        return res.writeHead(503).end();
+    }
     if(!/^\/app\/[\w.-]*$/.test(path)) return res.writeHead(404).end();
     if(path.endsWith('.html')) return res.writeHead(307,{Location:path.replace(/(index)?\.html$/,'')}).end();
     const page=path.slice(5);
@@ -22,7 +29,8 @@ const server=createServer((req,res)=>{
     const type={'.js':'text/javascript','.css':'text/css','.html':'text/html','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png'}[extname(name)];
     if(!type) return res.writeHead(404).end();
     res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});
-    res.end(readFileSync(new URL('../artifacts/local/'+name,import.meta.url)));
+    const prior=fixture?.stage==='previous'?fixture.files.get(name):undefined;
+    res.end(prior??readFileSync(new URL('../artifacts/local/'+name,import.meta.url)));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base=wranglerPort?'http://127.0.0.1:'+wranglerPort+'/':'http://127.0.0.1:'+server.address().port+'/app/';
@@ -108,6 +116,7 @@ try {
     await run("Promise.all(["+post('privateAlpha')+","+post('privateBeta')+"])");
     const get="api('accounts','GET',null,new AbortController().signal).then(x=>x.map(a=>a.name))";
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
+    if(fixture) await seedUpdateData(run);
     await run("document.querySelector('[data-target=settings]').click()");
     await wait("!!$('downloadVault')");
     await run("$('downloadVault').click()");
@@ -122,6 +131,7 @@ try {
     })`),raw);
     assert.deepEqual(Object.keys(JSON.parse(raw)),['format','version','salt','iv','data']);
     assert.doesNotMatch(raw+await run('JSON.stringify([localStorage,sessionStorage])'),/privateNick|privateAlpha|synthetic-secure-pass/);
+    const initial=fixture && await exerciseUpdate({fixture,run,send,wait,until,opened,base,raw});
     const reload=async()=>{
         const old=await run('performance.timeOrigin');
         await send('Page.reload');
@@ -129,6 +139,7 @@ try {
     };
     await reload();
     await opened();
+    if(fixture) assert.match(await run("$('income').textContent"),/345,68/);
     assert.equal(await run("$('identity').textContent"),'privateNick');
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
     await run(post('later'));
@@ -169,6 +180,10 @@ try {
     await run("$('restoreVault').click();window.confirm=()=>true");
     await restore(raw);
     await opened();
+    if(fixture) {
+        assert.deepEqual(await updateState(run),{...initial,expires:0});
+        console.log('PASS last edit survived activation, pre-update backup restored all records');
+    }
     assert.equal(await run("$('identity').textContent"),'privateNick');
     assert.equal(await run("localVault.expires"),0);
     assert.match(await run("$('income').textContent"),/345,67/);
