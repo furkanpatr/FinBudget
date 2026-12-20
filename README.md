@@ -1,76 +1,80 @@
 # FinBudget
 
-Gelir ve giderlerini kaydet, taksitlerin aylık bütçene etkisini gör ve yaklaşan ödemelerini tek panelden takip et. FinBudget, telefon ve bilgisayar tarayıcılarında çalışan açık kaynaklı bir kişisel bütçe uygulamasıdır.
+**English** · [Türkçe](README.tr.md)
 
-[Cihaz sürümü](docs/device.md) · [Sunucu kurulumu](docs/setup.md) · [API](docs/api.md) · [Gizlilik](PRIVACY.md) · [Katkı](CONTRIBUTING.md) · [MIT lisansı](LICENSE)
+Track income and expenses, see how installment payments affect your monthly budget, and check upcoming bills in one dashboard. FinBudget is an open-source personal budgeting app for mobile and desktop browsers.
 
-## Hangi sürümü seçmelisin?
+[Device edition](docs/device.md) · [Server setup](docs/setup.md) · [API](docs/api.md) · [Privacy](PRIVACY.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-| Özellik | Cihaz sürümü | Sunuculu sürüm |
+## Choose an edition
+
+| Feature | Device edition | Server edition |
 | --- | --- | --- |
-| Kullanım | Tek cihazda çevrimdışı çalışmak için | Aynı hesaba farklı cihazlardan erişmek için |
-| Kayıt yeri | Tarayıcı profilindeki şifreli kasa | Kendi sunucundaki PostgreSQL veritabanı |
-| Gereksinimler | İlk yüklemede HTTPS veya localhost | ASP.NET Core 10 ve PostgreSQL 18 |
-| Erişim | İlk yüklemeden sonra çevrimdışı | Paneli kullanırken sunucu bağlantısı gerekir |
+| Best for | Working offline on one device | Accessing the same account from multiple devices |
+| Storage | An encrypted vault in your browser profile | A PostgreSQL database on your own server |
+| Requirements | HTTPS or localhost for the initial load | ASP.NET Core 10 and PostgreSQL 18 |
+| Connectivity | Works offline after the initial load | Requires a connection to your server |
 
-## Neler yapabilirsin?
+## What you can do
 
-| İhtiyaç | FinBudget’ta yapabileceklerin |
+| Task | How FinBudget helps |
 | --- | --- |
-| Aylık bütçe | Gelir ve giderleri kaydet, kategori sınırları ve birikim hedefi belirle. |
-| Ödeme takvimi | Tek seferlik ve düzenli ödemeleri planla, ertele, ödenmiş olarak işaretle ve geçmişi incele. |
-| Taksitler | [Hesap ve kartlarına](docs/installments.md) ad ver, alışverişi aylara dağıt. Kart numarası girmen gerekmez. |
-| Belge aktarımı | [Fiş veya ekstreyi](docs/expense-imports.md) önizle, satırları düzelt ve seçtiklerini gider olarak kaydet. |
-| Hesap yönetimi | Verilerini JSON, gelir ve giderlerini CSV olarak indir veya hesabını sil. |
+| Plan a monthly budget | Record income and expenses, set spending limits by category, and track savings goals. |
+| Manage bills | Schedule one-time and recurring payments, postpone them, mark them as paid, and review payment history. |
+| Track installments | Name your [accounts and cards](docs/installments.md) and spread a purchase over several months. No card number is required. |
+| Import expenses | Preview a [receipt or statement](docs/expense-imports.md), correct individual entries, and save selected rows as expenses. |
+| Manage your account | Export your data as JSON, download income and expenses as CSV, or delete your account. |
 
-FinBudget banka hesabına bağlanmaz. Bir ödemeyi tamamlandı olarak işaretlemek para transferi başlatmaz.
+FinBudget does not connect to your bank. Marking a payment as paid only updates your records.
 
-## Cihaz sürümünü bilgisayarda dene
+## Try the device edition on your computer
 
-Node.js 24 ve Python 3 kuruluysa depo kökünde şu komutları çalıştır.
+With Node.js 24 and Python 3 installed, run these commands from the repository root.
 
 ```sh
 node tools/build-local.mjs
 python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 ```
 
-[Paneli aç](http://127.0.0.1:4173/), çevrimdışı kullanıma hazır mesajını bekle ve kasanı oluştur. Yalnızca `artifacts/local/` klasörünü sun. HTML dosyasını doğrudan açma.
+[Open the dashboard](http://127.0.0.1:4173/), wait for the offline readiness message, then create your vault. Serve only the `artifacts/local/` directory. Opening the HTML file directly will not work.
 
-**Kasanı yedekle.** Merkezi parola sıfırlama yoktur. Tarayıcı verilerini silmeden veya cihaz değiştirmeden önce yedeğini indir. [Cihaz rehberi](docs/device.md) mobil kurulumu ve yedekleme adımlarını açıklar.
+**Back up your vault.** There is no central password reset. Download a backup before clearing browser data or switching devices. The [device guide](docs/device.md) covers mobile setup and backups.
 
-## Sunuculu sürümde ilk deneme
+## Try the server edition
 
-1. [Yerel kurulum veya Docker rehberini](docs/setup.md) izle. Proje ASP.NET Core 10 ve PostgreSQL 18 kullanır. Web paneli API ile birlikte sunulur.
-2. Kurulumuna göre [yerel paneli](http://localhost:5099/) veya [Docker panelini](http://localhost:8080/) aç.
-3. **Örnek paneli incele** düğmesiyle kayıt olmadan dene. Demoda yaptığın değişiklikler sayfayı yenileyince silinir.
-4. Kendi kayıtlarını saklamak için bir hesap oluştur. İlk girişte Ayarlar bölümünden bir kurtarma kodu üret ve güvenli bir yerde sakla.
+1. Follow the [local or Docker setup guide](docs/setup.md). FinBudget uses ASP.NET Core 10 and PostgreSQL 18. The API also serves the web dashboard.
+2. Open the dashboard for your setup, either [local](http://localhost:5099/) or [Docker](http://localhost:8080/).
+3. Select **Örnek paneli incele** (Explore the demo) to try the app without an account. Refreshing the page clears your demo changes.
+4. Create an account to save your own records. When you first sign in, generate a recovery code in **Ayarlar** (Settings) and store it somewhere safe.
 
-Bu depo kendi kurulumunu çalıştırmak içindir. Barındırma maliyeti seçtiğin altyapıya bağlıdır.
+You host this edition yourself. Hosting costs depend on the infrastructure you choose.
 
-### Sunuculu paneli ana ekrana ekle
+### Add the dashboard to your home screen
 
-HTTPS üzerinden açtığın panelde **Ana ekrana ekle** seçeneğini kullan. iPhone’da Safari’nin Paylaş menüsünü, Android’de Chrome menüsünü de kullanabilirsin. Uygulamayı simgesinden açtığında **Bu cihazda 30 gün açık kal** seçeneği işaretlidir. Paylaşılan cihazlarda kapat.
+Open the dashboard over HTTPS and select **Ana ekrana ekle** (Add to Home Screen). You can also use Safari’s Share menu on iPhone or Chrome’s menu on Android. When you launch the app from its icon, **Bu cihazda 30 gün açık kal** (Stay signed in on this device for 30 days) is selected by default. Turn it off on shared devices.
 
-### Sunucuda saklanan veriler
+### Data stored on the server
 
-Hesap bilgilerin ve bütçe kayıtların kurulumu işleten sunucuda saklanır. [Gizlilik metni](PRIVACY.md) cihazda kalan verileri, belge aktarımını, bildirimleri ve silme kapsamını açıklar.
+The server running your installation stores account details and budget records. The [privacy notice](PRIVACY.md) explains what stays on your device, how document imports and notifications work, and what gets deleted.
 
-## Geliştirme ve işletim
+## Development and operations
 
-**Cihaz sürümünü yayımlarken** [başvuru adresini ayarla](docs/device.md#başvuru-kanalı) ve `node tools/check-device.mjs --release` çalıştır. Ardından [telefon ve Cloudflare kontrollerini](docs/release-checklist.md#cihaz-sürümü) tamamla.
+Before publishing the device edition, [configure the contact address](docs/device.md#başvuru-kanalı) and run `node tools/check-device.mjs --release`. Then complete the [mobile and Cloudflare checks](docs/release-checklist.md#cihaz-sürümü).
 
-- [Kurulum, testler ve HTTPS](docs/setup.md)
-- [Oracle ARM64, PostgreSQL ve DuckDNS kurulumu](docs/oracle.md)
-- [Veritabanı rolleri](docs/database-roles.md) ve [şema geçişleri](docs/database-migrations.md)
-- [Yönetilen PostgreSQL](docs/managed-postgresql.md) ve [anahtarlar, yedekleme, geri yükleme](docs/secret-management.md)
-- [API kullanımı](docs/api.md) ve [katkı rehberi](CONTRIBUTING.md)
-- [Güvenlik açığı bildirme](SECURITY.md)
-- [Kullanım koşulları](wwwroot/terms.html) ve [kişisel veri kontrolleri](docs/privacy-operations.md)
-- [Üçüncü taraf paketleri ve lisansları](THIRD-PARTY-NOTICES.md)
-- [Yayın öncesi kontrol listesi](docs/release-checklist.md)
+The detailed guides are in Turkish.
 
-Entegrasyon testlerini yalnızca ayrılmış bir PostgreSQL ortamında, sentetik kayıtlarla çalıştır. Mevcut bir veritabanını yükseltmeden önce yedeğini ayrı ortamda geri yükleyerek doğrula.
+- [Setup, testing, and HTTPS](docs/setup.md)
+- [Oracle ARM64, PostgreSQL, and DuckDNS setup](docs/oracle.md)
+- [Database roles](docs/database-roles.md) and [schema migrations](docs/database-migrations.md)
+- [Managed PostgreSQL](docs/managed-postgresql.md) and [keys, backups, and recovery](docs/secret-management.md)
+- [API usage](docs/api.md) and [contributing guidelines](CONTRIBUTING.md)
+- [Reporting a security vulnerability](SECURITY.md)
+- [Terms of use](wwwroot/terms.html) and [personal data controls](docs/privacy-operations.md)
+- [Third-party packages and licenses](THIRD-PARTY-NOTICES.md)
+- [Release checklist](docs/release-checklist.md)
 
-## Lisans
+Run integration tests only in a dedicated PostgreSQL environment with synthetic data. Before upgrading an existing database, verify your backup by restoring it in a separate environment.
 
-FinBudget kaynak kodu [MIT lisansı](LICENSE) ile sunulur. Ticari kullanım, değiştirme ve dağıtım serbesttir. Kopyalarda veya yazılımın önemli bölümlerinde telif ve izin bildirimlerini koru. Üçüncü taraf bağımlılıkların kendi lisansları geçerlidir.
+## License
+
+FinBudget’s source code is available under the [MIT license](LICENSE). You may use it commercially, modify it, and redistribute it. Keep the copyright and permission notices in all copies or substantial portions of the software. Third-party dependencies retain their own licenses.
