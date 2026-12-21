@@ -64,6 +64,8 @@ Belge testi, tools/fixtures/receipts/ içindeki sentetik POS ve akaryakıt fişl
 
 ## Cloudflare yerel denemesi
 
+Hedef adres `app.finbudget.workers.dev`. Worker adı `app` olduğu için yayın öncesinde seçili Cloudflare hesabının Workers alt alanının `finbudget.workers.dev` olduğunu doğrula. Farklı bir hesapta devam etme. Aşağıdaki yerel test adresi yayına açmaz.
+
 Paketi oluşturduktan sonra PowerShell üzerinden aşağıdaki yerel emülatörü başlat. Bu işlem için Cloudflare hesabı gerekmez. npm ilk kullanımda Wrangler paketini indirir.
 
 ```powershell
