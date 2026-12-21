@@ -57,6 +57,32 @@ function localBankHeading(top,bottom) {
     return cells;
 }
 
+// In channel statements the description can contain the cash amount, and
+// the last number is the balance. Only the penultimate column is a debit.
+function localAccountMovement(line,columns) {
+    const date=line[0].text;
+    if(!/^\d{2}\/\d{2}\/\d{4}$/.test(date)) return '';
+    if(!columns || line.length!==5) return date;
+    const [,channel,description,amount,balance]=line;
+    const [start,via,,value,remaining]=columns;
+    if(Math.abs(line[0].x-start)>10 || Math.abs(channel.x-via)>15 ||
+        description.x<=channel.x || description.x>=value ||
+        amount.x<value-28 || amount.x+amount.width>remaining ||
+        balance.x<remaining-12 || balance.x<=amount.x+amount.width) return date;
+    const decimal=/^-?(?:\d{1,8}|\d{1,3}(?:,\d{3}){1,2})\.\d{2}$/;
+    if(!decimal.test(amount.text) || !amount.text.startsWith('-') || !decimal.test(balance.text)) return date;
+    const label=localBankLabel(description.text);
+    if(localForeignCurrency.test(label) || /\b(?:IADE|IPTAL|TAKSIT)\w*/.test(label)) return date;
+    let place;
+    if(/^(?:MEVDUAT|TRANSFER) ISLEMLERI - BSMV(?: TAHSILATI)?$/.test(label)) place='BSMV';
+    else if(label==='TRANSFER ISLEMLERI - KOMISYON TAHSILATI') place='Banka komisyonu';
+    else if(/^MEVDUAT ISLEMLERI - ATM\b.* PARA CEKME KOMISYONU$/.test(label)) place='ATM komisyonu';
+    else if(/^(?:POS|ALISVERIS|KARTLI ALISVERIS) - /.test(label))
+        place=description.text.slice(description.text.indexOf(' - ')+3).trim();
+    if(!place || /PARA CEKME|NAKIT AVANS/.test(localBankLabel(place))) return date;
+    return date+' '+place+' '+amount.text.replace(/,/g,'').replace('.',',');
+}
+
 // Preserve column geometry until the TL cell is known. A blank amount must
 // never shift a reward, a balance or a foreign amount into the expense.
 function localBankTable(lines,state) {
@@ -70,6 +96,22 @@ function localBankTable(lines,state) {
         if(merged) n++;
         const raw=text(line);
         const label=localBankLabel(raw);
+        if(/^HESAP\b/.test(label) && /\bVADESIZ HESAP\b/.test(label)) {
+            state.tlAccount=/\bTL VADESIZ HESAP\b/.test(label) && !localForeignCurrency.test(label);
+            if(!state.tlAccount) state.columns=null;
+        }
+        if(/^ISLEM TARIHI KANAL\*? ISLEM ACIKLAMASI TUTAR BAKIYE$/.test(label)) {
+            state.channelTable=true;
+            state.slots=null;
+            state.columns=state.tlAccount && line.length===5 ? line.map(w=>w.x) : null;
+            out.push('İşlem Tarihi');
+            continue;
+        }
+        if(state.channelTable && !header.test(label)) {
+            if(/^\d{2}\/\d{2}\/\d{4}\b/.test(raw)) out.push(localAccountMovement(line,state.columns));
+            continue;
+        }
+        state.channelTable=false;
         if(header.test(label) && /TUTAR|BAKIYE|PUAN|BONUS|PARAFPARA|BANKKART/.test(label)) {
             const offsets=new Map();
             let pos=0;

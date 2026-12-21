@@ -41,6 +41,14 @@ function statementPdf(rows) {
 
 async function testStatementLayouts(read) {
     assert.deepEqual(await read(statementPdf([
+        ['Hesap turu : TL Vadesiz Hesap','','','',''],
+        ['Islem Tarihi','Kanal*','Islem Aciklamasi','Tutar','Bakiye'],
+        ['04/03/2020','ATM','Mevduat Islemleri - BSMV','-0.01','1,234.56'],
+        ['05/03/2020','ATM','Para cekme','-1,000.00','234.56'],
+        ['06/03/2020','M','POS - Market','-200.05','34.51']
+    ])),[{date:'2020-03-04',place:'BSMV',amount:0.01},
+        {date:'2020-03-06',place:'Market',amount:200.05}],'channel account, debit vs balance');
+    assert.deepEqual(await read(statementPdf([
         ['Islem Tarihi','Aciklama','Tutar (TL)','Kalan Borc (TL)/Taksit','ParafPara (TL)'],
         ['05.12.2020','Ornek Market','1.234,56','','3,25'],
         ['06.12.2020','Iade','20,00','',''],

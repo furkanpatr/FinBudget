@@ -62,6 +62,7 @@ async function readLocalDocument(file,signal) {
     const hash=await crypto.subtle.digest('SHA-256',bytes);
     const documentId=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
     const pages=[];
+    const table={};
     let worker,task,scans=0,timeout,rejectRead;
     const stop=new Promise((_,reject)=>{rejectRead=reject;});
     const cancel=()=>rejectRead(Error('Belge okuma durduruldu.'));
@@ -122,7 +123,6 @@ async function readLocalDocument(file,signal) {
         const doc=await task.promise;
         if(doc.numPages>20) throw Error('En fazla 20 sayfalık bir PDF seç.');
         let size=0;
-        const table={};
         for(let n=1;n<=doc.numPages;n++) {
             if(!rejectRead) throw Error();
             const pdfPage=await doc.getPage(n);
@@ -139,7 +139,13 @@ async function readLocalDocument(file,signal) {
     try {
         timeout=setTimeout(()=>rejectRead(Error('Okuma süresi doldu. Daha küçük bir belge seç.')),90000);
         await Promise.race([extract(),stop]);
-        return {documentId,pdf,...parseLocalDocument(pages)};
+        const result=parseLocalDocument(pages);
+        if(table.channelTable && table.tlAccount && (result.rows.length || result.unrecognized)) {
+            result.warnings=[result.rows.length
+                ? 'Hesap hareketleri okundu. Para çekme, transfer, gelen para ve belirsiz satırlar atlandı. Ödeme yöntemini kontrol et.'
+                : 'Bu hesapta tanınan bir alışveriş veya banka masrafı bulunamadı. Para çekme ve transferler gider sayılmaz.'];
+        }
+        return {documentId,pdf,...result};
     } catch(error) {
         if(/^(Parolalı|En fazla|Belge çok|Okuma süresi|Belge okuma)/.test(error.message)) throw error;
         throw Error('Belge okunamadı. Daha net bir fotoğraf veya parolasız PDF dene.');

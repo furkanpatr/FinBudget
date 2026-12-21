@@ -107,6 +107,25 @@ assert.equal(parse('2026-01-01 Market 1,00\n'.repeat(500)).rows.length,500);
 const cells=(...values)=>values.map((text,i)=>typeof text==='string'
     ? {text,x:[10,105,260,350,475][i],width:text.length*5} : text).filter(w=>w?.text);
 const columns={};
+const channelHeader=cells('İşlem Tarihi','Kanal*','İşlem Açıklaması','Tutar','Bakiye');
+const account={};
+const debit=(label,amount='-1.01',balance='9,999.99')=>cells('12/03/2025','ATM',label,amount,balance);
+const accountPage=table([
+    cells('Hesap türü : TL Vadesiz Hesap'),channelHeader,
+    debit("Mevduat İşlemleri - ATM'den 1,000.00 TL para çekme komisyonu",'-10.01'),
+    debit("Mevduat İşlemleri - ATM'den Para Çekme",'-1,000.00'),
+    debit('Transfer İşlemleri - Havale'),debit('Transfer İşlemleri - Komisyon Tahsilatı','-0.01'),
+    debit('Mevduat İşlemleri - BSMV','0.99'),debit('Transfer İşlemleri - BSMV Tahsilatı','-0.50'),
+    debit('Mevduat İşlemleri - BSMV','','-3.00'),debit('Mevduat İşlemleri - BSMV','-1.234'),
+    debit('POS - İade'),debit('POS - Dükkan USD'),debit('POS - Kafe','-12.00','')
+],account);
+const accountNext=table([debit('POS - Market','-1,234.56'),debit('Mevduat İşlemleri - BSMV','-1.00')],account);
+assert.deepEqual(parse(accountPage,accountNext).rows.map(r=>[r.place,r.amount]),[
+    ['ATM komisyonu',10.01],['Banka komisyonu',0.01],['BSMV',0.50],['Market',1234.56],['BSMV',1]
+]);
+for(const currency of ['USD','EUR','']) rejected(table([
+    cells('Hesap türü : '+currency+' Vadesiz Hesap'),channelHeader,debit('Mevduat İşlemleri - BSMV')
+],{}));
 const cardState={};
 const cardHeader=cells('İşlem tarihi','Açıklama','Taksit','Tutar');
 const cardFirst=table([
