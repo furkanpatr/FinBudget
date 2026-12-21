@@ -9,14 +9,24 @@ function localDocumentScreen() {
             const signal=session.controller.signal;
             const cancel=action('Vazgeç',closeFlow);
             $('flowInfo').append(' ',cancel);
-            const {documentId,rows,warnings,isStatement}=await readLocalDocument(item,signal);
+            const {documentId,rows,warnings,isStatement,pdf,unrecognized}=await readLocalDocument(item,signal);
             signal.throwIfAborted();
+            if(!pdf && !rows.length) {
+                const data=session.data;
+                const reason=unrecognized
+                    ? 'Fotoğrafta fiş bilgileri okunamadı.' : warnings[0];
+                page(element('b',reason),
+                    element('p','Fişin tamamını düz ve iyi aydınlatılmış bir zeminde çek. Tarih ve toplam net görünsün.'),
+                    actions(action('Başka fotoğraf seç',localDocumentScreen,true),
+                        action('Gideri elle gir',()=>{closeFlow();openEntry(true,data);})));
+                return;
+            }
             if(!rows.length) throw Error(warnings.join(' '));
             const [history,rowIds]=await Promise.all([
                 api('document-expenses/'+documentId),localDocumentRowIds(documentId,rows)
             ]);
             signal.throwIfAborted();
-            reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement);
+            reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement,pdf);
         });
     },true);
     page(element('p','Banka ekstresi, fiş veya fatura seç. Belgen cihazında okunur. Yalnızca onayladığın giderler kaydedilir.'),
@@ -57,13 +67,13 @@ async function readLocalDocument(file,signal) {
     const cancel=()=>rejectRead(Error('Belge okuma durduruldu.'));
     signal.throwIfAborted();
     signal.addEventListener('abort',cancel,{once:true});
-    async function scan(source) {
+    async function scan(source,enhance=false) {
         if(++scans>3) throw Error('En fazla 3 taranmış sayfa seç.');
         const canvas=element('canvas');
         const image=source?null:await createImageBitmap(file);
         try {
             const {width,height}=source?source.getViewport({scale:1}):image;
-            const scale=Math.min(source?3:1,2600/Math.max(width,height),Math.sqrt(4200000/(width*height)));
+            const scale=Math.min(source?3:enhance?2:1,2600/Math.max(width,height),Math.sqrt(4200000/(width*height)));
             canvas.width=Math.round(width*scale);
             canvas.height=Math.round(height*scale);
             const ctx=canvas.getContext('2d',{alpha:false});
@@ -71,6 +81,7 @@ async function readLocalDocument(file,signal) {
             ctx.fillRect(0,0,canvas.width,canvas.height);
             if(source) await source.render({canvasContext:ctx,viewport:source.getViewport({scale})}).promise;
             else ctx.drawImage(image,0,0,canvas.width,canvas.height);
+            if(enhance) enhanceReceipt(ctx,canvas.width,canvas.height);
             const png=await new Promise(resolve=>canvas.toBlob(resolve));
             const buffer=await png.arrayBuffer();
             signal.throwIfAborted();
@@ -87,7 +98,21 @@ async function readLocalDocument(file,signal) {
         }
     }
     async function extract() {
-        if(!pdf) return pages.push(await scan());
+        if(!pdf) {
+            const first=await scan();
+            pages.push(first);
+            const result=parseLocalDocument(pages);
+            // Only retry missing text/labels. Never override a rejected amount,
+            // refund, currency or conflicting date with another OCR guess.
+            if(!result.rows.length && (!first.trim() || result.unrecognized) &&
+                !localForeignCurrency.test(localBankLabel(first)) &&
+                !/IADE|IPTAL|TAKSIT|REFUND|EKSTRE|HESAPOZETI/.test(localBankLabel(first).replace(/\s/g,''))) {
+                const second=await scan(null,true);
+                const retry=parseLocalDocument([second]);
+                if(!retry.isStatement && retry.rows.length===1) pages[0]=second;
+            }
+            return;
+        }
         const lib=await import('./document-pdf.js');
         if(!rejectRead) throw Error();
         lib.GlobalWorkerOptions.workerSrc=new URL('./document-pdf-worker.js',location.href).href;
@@ -114,7 +139,7 @@ async function readLocalDocument(file,signal) {
     try {
         timeout=setTimeout(()=>rejectRead(Error('Okuma süresi doldu. Daha küçük bir belge seç.')),90000);
         await Promise.race([extract(),stop]);
-        return {documentId,...parseLocalDocument(pages)};
+        return {documentId,pdf,...parseLocalDocument(pages)};
     } catch(error) {
         if(/^(Parolalı|En fazla|Belge çok|Okuma süresi|Belge okuma)/.test(error.message)) throw error;
         throw Error('Belge okunamadı. Daha net bir fotoğraf veya parolasız PDF dene.');
@@ -127,7 +152,35 @@ async function readLocalDocument(file,signal) {
     }
 }
 
-function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement) {
+// Compare each pixel to its local paper brightness to compensate for shadows.
+function enhanceReceipt(ctx,w,h) {
+    const frame=ctx.getImageData(0,0,w,h), pixels=frame.data;
+    const gray=new Uint8Array(w*h), columns=new Int32Array(w);
+    const radius=Math.max(12,Math.round(Math.min(w,h)*.025));
+    for(let i=0;i<gray.length;i++)
+        gray[i]=(77*pixels[4*i]+150*pixels[4*i+1]+29*pixels[4*i+2])>>8;
+    // Sliding window avoids allocating a second full-size RGBA image.
+    for(let y=-radius;y<h;y++) {
+        for(let x=0;x<w;x++) {
+            if(y+radius<h) columns[x]+=gray[(y+radius)*w+x];
+            if(y>radius) columns[x]-=gray[(y-radius-1)*w+x];
+        }
+        if(y<0) continue;
+        const height=Math.min(h,y+radius+1)-Math.max(0,y-radius);
+        let sum=0;
+        for(let x=-radius;x<w;x++) {
+            if(x+radius<w) sum+=columns[x+radius];
+            if(x>radius) sum-=columns[x-radius-1];
+            if(x<0) continue;
+            const width=Math.min(w,x+radius+1)-Math.max(0,x-radius);
+            const i=y*w+x;
+            pixels[4*i]=pixels[4*i+1]=pixels[4*i+2]=255+(gray[i]-sum/(width*height)+4)*9;
+        }
+    }
+    ctx.putImageData(frame,0,0);
+}
+
+function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement,pdf) {
     const list=block(),summary=element('b');
     const save=action('Seçilenleri kaydet',submit,true);
     const data=session.data;
@@ -138,7 +191,7 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement
         const name=localMerchantCategory(place);
         return data.expenseCategories.find(c=>c.name===name)?.id ?? other.id;
     };
-    const method=choice(data.paymentMethods,null,'Yöntem seç');
+    const method=choice(data.paymentMethods,pdf ? data.paymentMethods.find(m=>m.name==='Kredi Kartı')?.id : null,'Yöntem seç');
     const all=control('checkbox','',{required:false});
     const toggle=field('',all);
     toggle.className='pick';
@@ -194,7 +247,7 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement
         models.push(m);
         m.showFields=()=>{
             if(!m.fields) {
-                m.place=control('text',place,{maxLength:100});
+                m.place=control('text',place,{maxLength:100,required:false,placeholder:'Boşsa kategori adı kullanılır'});
                 m.amount=amountField(amount);
                 m.date=dateField(date);
                 m.category=choice(data.expenseCategories,suggestedCategory(place));
@@ -202,7 +255,7 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement
                 let manual=false;
                 m.category.onchange=()=>{manual=true;};
                 m.place.oninput=()=>{
-                    if(!manual) m.category.value=suggestedCategory(m.place.value);
+                    if(!manual && m.place.value.trim()) m.category.value=suggestedCategory(m.place.value);
                 };
                 m.method=choice(data.paymentMethods,method.value,'Yöntem seç');
                 m.repeat=control('checkbox');
@@ -216,7 +269,7 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement
                 m.fields.oninput=()=>{
                     const value=Number(m.amount.value.replace(',','.'));
                     const similar=existing.has(key(m.date.value,value));
-                    caption.textContent=m.place.value.trim() || 'Harcama yeri gir';
+                    caption.textContent=m.place.value.trim() || (m.category.value?m.category.selectedOptions[0].text:other.name);
                     price.textContent=m.amount.validity.valid && value>0 ? money(value) : 'Tutarı kontrol et';
                     detail.textContent=m.date.validity.valid
                         ? displayDate(m.date.value)+(similar?' · Benzer gider var':'') : 'Tarihi kontrol et';
@@ -236,7 +289,7 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement
         const chosen=[];
         for(const m of models.filter(m=>m.box.checked)) {
             if(!valid(m.fields)) return;
-            chosen.push({row:m.row,rowId:m.rowId,place:m.place.value.trim(),date:m.date.value,amount:amountOf(m.amount),
+            chosen.push({row:m.row,rowId:m.rowId,place:m.place.value.trim() || (m.category.value?m.category.selectedOptions[0].text:other.name),date:m.date.value,amount:amountOf(m.amount),
                 categoryId:Number(m.category.value || other.id),paymentMethodId:Number(m.method.value),separatePurchase:m.repeat.checked});
         }
         if(chosen.length) runFlow('Giderler kaydediliyor…',async()=>{

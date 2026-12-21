@@ -485,7 +485,10 @@ async function openEntry(expense,data,row) {
     $('entryOptions').querySelector('summary').textContent = expense?'Taksit, kart veya hesap ve açıklama':'Hesap ve açıklama';
     $('parts').parentElement.hidden = !expense;
     $('parts').disabled = $('place').disabled = $('method').disabled = !expense;
-    options('category',expense ? data.expenseCategories : data.incomeCategories,'Kategori seç');
+    const defaultIncome = expense ? null : data.incomeCategories.find(c=>c.name==='Diğer');
+    $('category').required = expense;
+    options('category',expense ? data.expenseCategories : data.incomeCategories,
+        expense ? 'Kategori seç' : 'İsteğe bağlı (Diğer)');
     options('method',data.paymentMethods);
     if (row) {
         $('amount').value = row.amount.toFixed(2).replace('.',',');
@@ -579,7 +582,12 @@ async function openEntry(expense,data,row) {
         }
         const amount = Number($('amount').value.replace(',','.'));
         const date = $('date').value;
-        const category = Number($('category').value);
+        const category = Number($('category').value) || defaultIncome?.id;
+        if (!category) {
+            $('entryError').textContent = 'Kategori bulunamadı. Bir kategori seç.';
+            $('category').focus();
+            return;
+        }
         const source = Number($('source').value) || null;
         const description = $('description').value.trim();
         const parts = expense ? $('parts').valueAsNumber : 1;
@@ -590,7 +598,8 @@ async function openEntry(expense,data,row) {
         }
         const method = Number($('method').value);
         const body = expense ? {
-            amount,date,description,categoryId:category,place:$('place').value.trim(),
+            amount,date,description,categoryId:category,
+            place:$('place').value.trim() || $('category').selectedOptions[0].text,
             paymentMethodId:method,installmentCount:parts>1 ? parts : null,
             accountId:method===3 ? null : source,cardId:method===3 ? source : null
         } : {amount,date,description,incomeCategoryId:category,accountId:source};

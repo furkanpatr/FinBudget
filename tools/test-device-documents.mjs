@@ -100,7 +100,7 @@ async function testInvoiceLayouts(read) {
     ])),[],'due date alone must not create an expense');
 }
 
-function receiptImage(run,type,lines,includeScan=false) {
+function receiptImage(run,type,lines,includeScan=false,shadow=false) {
     return run(`(async()=>{
         const lines=${JSON.stringify(lines)};
         const canvas=document.createElement('canvas');canvas.width=920;canvas.height=120+lines.length*95;
@@ -108,6 +108,12 @@ function receiptImage(run,type,lines,includeScan=false) {
         ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
         ctx.fillStyle='black';ctx.font='48px Arial';
         lines.forEach((s,i)=>ctx.fillText(s,50,90+i*95));
+        if(${shadow}) {
+            const light=ctx.createLinearGradient(0,0,canvas.width,0);
+            light.addColorStop(0,'rgba(90,90,90,.82)');
+            light.addColorStop(1,'rgba(250,250,250,.82)');
+            ctx.fillStyle=light;ctx.fillRect(0,0,canvas.width,canvas.height);
+        }
         const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/${type}'));
         const result=await readLocalDocument(image,new AbortController().signal);
         if(${includeScan}) result.jpeg=canvas.toDataURL('image/jpeg').split(',')[1];
@@ -161,6 +167,8 @@ export async function testDeviceDocuments(run,wait,opened) {
         assert.deepEqual(result.rows,[{date:'2020-12-16',place:'DEMO MARKET',amount:325.75}],result.warnings.join());
         if(type==='jpeg') assert.deepEqual(await read(pdf('',result.jpeg)),result.rows);
     }
+    const faded=await receiptImage(run,'jpeg',['DEMO MARKET','Tarih 16.12.2020','TOPLAM 325,75 TL'],false,true);
+    assert.deepEqual(faded.rows,[{date:'2020-12-16',place:'DEMO MARKET',amount:325.75}],faded.warnings.join());
     const market=await receiptImage(run,'png',['DEMO MARKET','Tarih 17.12.2020','TOPKDV 12,50 TL',
         'TOPLAM 137,50 TL','NAKIT 200,00 TL','PARA USTU 62,50 TL']);
     assert.deepEqual(market.rows,[{date:'2020-12-17',place:'DEMO MARKET',amount:137.50}],market.warnings.join());
@@ -168,6 +176,23 @@ export async function testDeviceDocuments(run,wait,opened) {
         'KDV 25,00 TL','SERVIS 15,00 TL','GENEL TOPLAM 290,00 TL']);
     assert.deepEqual(cafe.rows,[{date:'2020-12-19',place:'DEMO LOKANTA',amount:290}],cafe.warnings.join());
     console.log('PASS e-archive, utility invoice, due date rejection, market and restaurant OCR');
+    await run(`(async()=>{
+        $('importFile').click();
+        const canvas=document.createElement('canvas');
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle='#eee';ctx.fillRect(0,0,canvas.width,canvas.height);
+        const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+        const dt=new DataTransfer();
+        dt.items.add(new File([image],'blank.jpg',{type:'image/jpeg'}));
+        workspace.querySelector('input[type=file]').files=dt.files;
+        workspace.querySelector('.primary').click();
+    })()`);
+    await wait("!session.busy");
+    assert.equal(await run("$('flowError').textContent"),'');
+    await run("[...workspace.querySelectorAll('button')].find(b=>b.textContent==='Gideri elle gir').click()");
+    await wait("$('editor').open && !$('save').disabled");
+    await run("$('cancel').click()");
+    await wait("!$('editor').open");
     const preview=async()=>{
         await run(`{
             $('importFile').click();
@@ -190,6 +215,8 @@ export async function testDeviceDocuments(run,wait,opened) {
         const cards=[...workspace.querySelectorAll('article')];
         const selected=()=>cards.filter(c=>c.querySelector('input').checked).length;
         const count=selected();
+        const defaultCard=method.selectedOptions[0].text==='Kredi Kartı' &&
+            cards.every(c=>c.querySelectorAll('select')[1].value===method.value);
         cards[0].querySelector('input').click();
         const partial=all.indeterminate;
         all.click();
@@ -198,11 +225,11 @@ export async function testDeviceDocuments(run,wait,opened) {
         method.selectedIndex=1;
         method.dispatchEvent(new Event('change'));
         all.click();
-        return [count,partial,cleared,selected(),cards.every((c,i)=>{
+        return [defaultCard,count,partial,cleared,selected(),cards.every((c,i)=>{
             const [category,payment]=c.querySelectorAll('select');
             return !category.required && category.selectedOptions[0].text===['Kültür ve hobi','Eczane'][i] && payment.value===method.value;
         })];
-    })()`),[2,true,0,2,true]);
+    })()`),[true,2,true,0,2,true]);
     assert.deepEqual(await run(`(()=>{
         const card=workspace.querySelector('article');
         const edit=(selector,value)=>{

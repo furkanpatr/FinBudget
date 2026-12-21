@@ -150,6 +150,22 @@ function localBankTable(lines,state) {
     return out.join('\n');
 }
 
+// Thermal printers often space out headings. Restrict OCR substitutions to
+// labels; never infer a missing separator, replace a digit or join two amounts.
+function receiptLabel(label) {
+    return label
+        .replace(/^(?:G ?E ?N ?E ?L ?)?T ?[O0] ?P ?L ?A ?M(?=[ :*₺(]|$)/,
+            s=>s.startsWith('G')?'GENEL TOPLAM':'TOPLAM')
+        .replace(/^(S ?A ?T ?I ?S|P ?O ?S|B ?I ?L ?G ?I) F ?I ?S(?: ?I)?\b/,
+            (_,kind)=>kind.replace(/ /g,'')+' FIS')
+        .replace(/^F ?I ?S(?: ?I)?\b/,'FIS')
+        .replace(/^T ?O ?P ?K ?D ?V\b/,'TOPKDV')
+        .replace(/^T ?A ?R ?I ?H\b/,'TARIH')
+        .replace(/^(?:I ?A ?D ?E|I ?P ?T ?A ?L|T ?A ?K ?S ?I ?T)\b/,s=>s.replace(/ /g,''))
+        .replace(/\b(\d{1,2}) ?([./-]) ?(\d{1,2}) ?\2 ?(\d{4}|\d\d)\b/g,
+            (_,d,sep,m,y)=>d.padStart(2,'0')+sep+m.padStart(2,'0')+sep+y);
+}
+
 // Only propose rows. Never save raw OCR text, skipped lines or account identifiers.
 function parseLocalDocument(pages) {
     const fail = reason=>({rows:[],warnings:[reason]});
@@ -183,12 +199,12 @@ function parseLocalDocument(pages) {
             /[\p{Cc}\p{Cf}<>@]|(?:\d[ -]?){10}|(?:\*|X){4} *\d{4}|\bTR *\d{2}/iu.test(name)) return;
         return name;
     }
-    const labels = lines.map(fold);
+    const labels = lines.map(s=>receiptLabel(fold(s)));
+    const pos=labels.some(s=>/^(?:POS|SATIS) FISI?\b/.test(s));
     const statement=labels.some(s=>/\b(?:EKSTRE\w*|HESAP OZETI|HESAP HAREKETLERI)\b/.test(s) ||
-        /^ISLEM TARIHI(?:$| (?:ACIKLAMA|ISLEM|DONEM|TUTAR))/.test(s));
+        /^ISLEM TARIHI (?:ACIKLAMA|ISLEM|DONEM|TUTAR)/.test(s) || (!pos && s==='ISLEM TARIHI'));
     const receipt=labels.some(s=>/^(?:E[- ]?ARSIV|E[- ]?FATURA|FATURA\w*|FISI?|(?:BILGI|SATIS|POS) FISI?|ODENECEK|TOPKDV|ARA TOPLAM|GENEL TOPLAM)\b/.test(s));
     const transaction=labels.some(s=>s.startsWith(s.match(dates)?.[0]+' ') && / [A-Z].* \S*\d[.,]\d\d?(?: ?TL)?$/.test(s));
-    const pos=labels.some(s=>/^(?:POS|SATIS) FISI?\b/.test(s));
     const total=/^(?:(?:TOPLAM )?ODENECEK(?: (?:TOPLAM(?: TUTARI?)?|TUTARI?|MIKTAR))?|(?:VERGILER|KDV) DAHIL TOPLAM(?: TUTARI?)?|(?:GENEL ?)?TOPLAM(?: TUTARI?)?|FATURA TUTARI)(?=[ :*₺(]|$)/;
     if(!statement && (receipt || (!transaction && labels.some(s=>total.test(s))))) {
         if(pages.filter(p=>p.trim()).length>1)
@@ -206,7 +222,10 @@ function parseLocalDocument(pages) {
             if(heading && !/^TOPLAM (?:KDV|VERGI\w*|INDIRIM\w*|ISKONTO\w*|MIKTAR|ADET|URUN|MATRAH\w*|HIZMET)\b/.test(s)) {
                 const group=heading.includes('ODENECEK')?payable:heading.startsWith('TOPLAM')?plain:final;
                 const rest=s.slice(heading.length).replace(/^[: ]*(?:\((?:TL|TRY|₺)\))?[:* ]*/,'');
-                const value=(rest || labels[i+1] || '').replace(/^\*+\s*/,'');
+                const value=(rest || labels[i+1] || '').replace(/^\*+\s*/,'')
+                    .replace(/(\d) ?([.,]) ?(?=\d)/g,'$1$2')
+                    // A faint crossbar on the printed T can turn TL into İL.
+                    .replace(/([.,]\d{2}) IL$/,'$1 TL');
                 group.add(moneyOf(value,false));
             }
             if(issue.test(s)) {
@@ -231,9 +250,9 @@ function parseLocalDocument(pages) {
         const candidates=sellers.size?[...sellers]:lines.slice(0,8);
         if(sellers.size>1) return fail('Birden çok satıcı bulundu. Tek bir belge seç.');
         for(const line of candidates) {
-            const label=fold(line);
+            const label=receiptLabel(fold(line));
             if(buyer.test(label)) break;
-            if(metadata.test(label) || line.match(dates) || /\d[.,]\d/.test(line)) continue;
+            if(metadata.test(label) || label.match(dates) || /\d ?[.,] ?\d/.test(line)) continue;
             const place=merchant(line);
             if(place) {
                 const warnings=totals.some(group=>[...group].some(n=>n && n!==amount))
@@ -267,7 +286,7 @@ function parseLocalDocument(pages) {
         rows.push({date,place,amount});
         if (rows.length>500) return fail('En fazla 500 işlem okunabilir. Daha kısa bir ekstre seç.');
     }
-    if (!rows.length) return fail('Güvenle ayrıştırılabilen TL harcaması bulunamadı. Tarih, iş yeri ve tutarı kontrol et.');
+    if (!rows.length) return {...fail('Güvenle ayrıştırılabilen TL harcaması bulunamadı. Tarih, iş yeri ve tutarı kontrol et.'),unrecognized:true};
     const warnings = skipped ? ['Tarih içeren '+skipped+' satır atlandı. İade, taksit, döviz ve belirsiz sütunları belgede kontrol et.'] : [];
     return {rows,warnings,isStatement:true};
 }

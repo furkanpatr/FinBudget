@@ -116,6 +116,8 @@ try {
     await submit();
     await opened();
     await wait("$('ledger').classList.contains('emptyLedger')");
+    const privacyVisible=`document.querySelector('.legal a[href$="/privacy.html"]').getClientRects().length>0`;
+    assert.equal(await run(privacyVisible),false);
     assert.equal(await run("$('themeToggle').hidden"),false);
     await run("setTheme('light');$('themeToggle').click()");
     assert.equal(await run("localStorage.getItem('finbudget.theme')"),'dark');
@@ -141,7 +143,8 @@ try {
     await wait("$('editor').open && !$('save').disabled");
     assert.equal(await run("$('category').querySelectorAll('optgroup').length"),3);
     assert.equal(await run("$('category').querySelector('option[value=\"14\"]').text"),'Burs');
-    await run("$('amount').value='345,67';$('category').selectedIndex=1;$('save').click()");
+    assert.equal(await run("$('category').required"),false);
+    await run("$('amount').value='345,67';$('save').click()");
     await wait("!$('editor').open && $('income').textContent.includes('345,67')");
     await wait("!!$('search').getClientRects().length && !!$('kinds').getClientRects().length");
     await run("Promise.all(["+post('privateAlpha')+","+post('privateBeta')+"])");
@@ -151,6 +154,7 @@ try {
     if(fixture) await seedUpdateData(run);
     await run("document.querySelector('[data-target=settings]').click()");
     await wait("!!$('downloadVault')");
+    assert.equal(await run(privacyVisible),true);
     assert.equal(await run("$('themeToggle').hidden && !document.getElementById('themeChoice')"),true);
     await run("$('downloadVault').click()");
     const path=join(folder,await until(()=>readdirSync(folder).find(name=>name.endsWith('.finbudget'))));

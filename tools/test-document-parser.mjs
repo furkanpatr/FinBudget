@@ -49,6 +49,11 @@ assert.deepEqual(parse(invoice).rows,[{date:'2026-12-18',place:'DEMO BİSİKLET'
 const issued = 'e-Arşiv Fatura\nÖrnek Enerji\nFatura Tarihi: 29/02/2024\nSon Ödeme Tarihi 10.03.2024\nÖdenecek Tutar: 1.204,09 TL';
 assert.deepEqual(parse(issued).rows,[{date:'2024-02-29',place:'Örnek Enerji',amount:1204.09}]);
 const receiptCases=[
+    ['POS FİŞİ\nÖrnek Fırın\nİşlem Tarihi\n05 / 03 / 2026\nİşlem Tutarı * 12 , 34 TL','Örnek Fırın',12.34],
+    ['S A T I Ş F İ Ş İ\nÖrnek Kafe\nTARİH : 05 . 03 . 2026 SAAT 08:30\nTOP KDV *1,23\nT O P L A M * 12 , 31 TL','Örnek Kafe',12.31],
+    ['FİŞ NO: 0332\nÖrnek Büfe\n05/ 03 /26\nT0PLAM*1. 234, 56 TL','Örnek Büfe',1234.56],
+    ['Örnek Fırın\nTARİH:5 / 3 / 2026\nTOPLAM : * 0 , 01 TL','Örnek Fırın',.01],
+    ['Örnek Gıda\n05.03.2026\nG E N E L  T O P L A M :\n**15 ,25 TL','Örnek Gıda',15.25],
     ['POS FİŞİ\nİş Yeri Adı: Örnek Büfe\nİşlem Tarihi: 05.03.2026\nİşlem Tutarı: (TL) 19,99','Örnek Büfe',19.99],
     ['BİLGİ FİŞİ\nÖrnek Market\nFiş Tarihi 5.3.2026 11:12\nTOPLAM KDV *5,00\nTOPLAM *301,25\nNAKİT 400,00\nPARA ÜSTÜ 98,75','Örnek Market',301.25],
     ['Örnek Mutfak\nİşlem Tarihi: 05/03/26\nARA TOPLAM 200,00\nServis 20,00\nGENEL TOPLAM: 220,00 TL\nKredi Kartı 220,00','Örnek Mutfak',220],
@@ -62,6 +67,14 @@ const receiptCases=[
 for(const [body,place,amount] of receiptCases)
     assert.deepEqual(parse(body).rows,[{date:'2026-03-05',place,amount}],place);
 for(const body of [
+    'Tarih 05 . 03 . 2026\nT O P L A M 15 , 255',
+    'Tarih 05 . 03 . 2026\nT O P L A M 15 , 25 50 , 00',
+    'Tarih 05 . 03 . 2026\nT O P L A M 15 , 25 USD',
+    'Tarih 05 . 03 . 2026\nT O P L A M 15 , 25\nTOPLAM 20,01',
+    'Tarih 05 . 03 . 2026\nT O P L A M 15 , 25\nTarih 06.03.2026',
+    'Tarih 05 . 03 . 2026\nT O P L A M KDV * 15 , 25',
+    'Tarih 05 . 03 . 2026\nT O P L A M * 15 , 2O',
+    'Tarih 05 . 03 . 2026\nT O P L A M * 15 , 25\nİ A D E F İ Ş İ',
     'Son Ödeme Tarihi 05.03.2026\nÖdenecek Tutar 99,00 TL',
     'Fatura Dönemi 05.03.2026\nÖdenecek Tutar 99,00 TL',
     'Fatura Tarihi 05.03.2026\nToplam KDV 99,00 TL',

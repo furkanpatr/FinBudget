@@ -72,7 +72,7 @@ async function scenario() {
         }
         if (path.startsWith('/api/dashboard?')) {
             selected = new URL(path,location.href).searchParams.get('month');
-            return Response.json({...createDemo(selected)('dashboard?month='+selected,'GET'),incomeCategories:rows,expenseCategories:[{id:7,name:'Kira'},{id:8,name:'Yemek'}],
+            return Response.json({...createDemo(selected)('dashboard?month='+selected,'GET'),incomeCategories:[...rows,{id:12,name:'Diğer'}],expenseCategories:[{id:7,name:'Kira'},{id:8,name:'Yemek'}],
                 paymentMethods:[{id:1,name:'Nakit'},{id:3,name:'Kredi Kartı'}],income:posts.length*100});
         }
         if (path==='/api/recurring-payments/process-due?automaticOnly=true' && init.method==='POST')
@@ -490,12 +490,14 @@ async function scenario() {
         check($('addMenu').matches(':popover-open'),'actions menu');
         $(expense?'addExpense':'addIncome').click();
         await tick();
-        $('category').value='7';
+        check($('category').required===expense && !$('category').value,'category requirement');
         $('amount').value='100,25';
         $('date').value='2024-02-29';
         $('source').value='7';
         if (expense) {
-            $('place').value='Market';
+            check(!$('category').checkValidity() && !$('place').required,'expense category only');
+            $('category').value='7';
+            $('place').value='   ';
             $('parts').value='4';
             $('parts').dispatchEvent(new Event('input'));
             check($('method').value==='3' && !$('source').value,'card default');
@@ -509,9 +511,9 @@ async function scenario() {
     }
     const [income,expense] = posts;
     check(posts.length===2 && income.path==='/api/incomes' && income.accountId===7 &&
-        income.incomeCategoryId===7 && income.amount===100.25,'income');
+        income.incomeCategoryId===12 && income.amount===100.25,'optional income category');
     check(expense.path==='/api/expenses' && expense.cardId===9 && expense.accountId===null &&
-        expense.paymentMethodId===3 && expense.installmentCount===4 && expense.categoryId===7,'expense');
+        expense.paymentMethodId===3 && expense.installmentCount===4 && expense.categoryId===7 && expense.place==='Kira','expense place fallback');
     const click = async label=>{
         const target = [...(flow.open ? workspace : $('inspector')).querySelectorAll('button')].find(b=>b.textContent===label && !b.disabled && b.getClientRects().length);
         check(target,'missing '+label);
