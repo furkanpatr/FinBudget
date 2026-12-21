@@ -183,10 +183,26 @@ export async function testDeviceDocuments(run,wait,opened) {
     };
     await preview();
     assert.deepEqual((await history()).imported,[]);
-    await run(`for(const card of workspace.querySelectorAll('article')){
-        card.querySelector('input').click();
-        for(const select of card.querySelectorAll('select')) select.selectedIndex=1;
-    }`);
+    assert.deepEqual(await run(`(()=>{
+        const all=workspace.querySelector('input[type=checkbox]');
+        const method=workspace.querySelector('select');
+        all.click();
+        const cards=[...workspace.querySelectorAll('article')];
+        const selected=()=>cards.filter(c=>c.querySelector('input').checked).length;
+        const count=selected();
+        cards[0].querySelector('input').click();
+        const partial=all.indeterminate;
+        all.click();
+        all.click();
+        const cleared=selected();
+        method.selectedIndex=1;
+        method.dispatchEvent(new Event('change'));
+        all.click();
+        return [count,partial,cleared,selected(),cards.every((c,i)=>{
+            const [category,payment]=c.querySelectorAll('select');
+            return !category.required && category.selectedOptions[0].text===['Kültür ve hobi','Eczane'][i] && payment.value===method.value;
+        })];
+    })()`),[2,true,0,2,true]);
     assert.deepEqual(await run(`(()=>{
         const card=workspace.querySelector('article');
         const edit=(selector,value)=>{
@@ -194,12 +210,19 @@ export async function testDeviceDocuments(run,wait,opened) {
             input.value=value;
             input.dispatchEvent(new Event('input',{bubbles:true}));
         };
+        const category=card.querySelector('select');
+        edit('input[maxlength="100"]','Yeni Yer');
+        const fallback=category.selectedOptions[0].text;
+        category.value=session.data.expenseCategories.find(c=>c.name==='Eğitim').id;
+        category.dispatchEvent(new Event('change'));
+        edit('input[maxlength="100"]','Yeni Market');
+        const manual=category.selectedOptions[0].text;
         edit('input[maxlength="100"]','Yeni Yer');
         edit('input[inputmode="decimal"]','429,01');
         edit('input[type="date"]','2020-12-11');
-        return [card.querySelector('.pick span').textContent,card.querySelector('.pick b').textContent===money(429.01),
+        return [fallback,manual,card.querySelector('.pick span').textContent,card.querySelector('.pick b').textContent===money(429.01),
             card.querySelector('p').textContent===displayDate('2020-12-11')];
-    })()`),['Yeni Yer',true,true]);
+    })()`),['Diğer','Eğitim','Yeni Yer',true,true]);
     assert.equal(await run("flow.scrollWidth<=flow.clientWidth+1"),true);
     assert.match(await run("workspace.querySelector('.confirmBar').textContent"),/639,41/);
     await run("workspace.querySelector('.primary').click()");
@@ -216,6 +239,7 @@ export async function testDeviceDocuments(run,wait,opened) {
     await check();
     await preview();
     assert.equal(await run("workspace.querySelectorAll('article input:disabled').length"),2);
+    assert.equal(await run("workspace.querySelector('input[type=checkbox]').disabled"),true);
     await run("$('flowClose').click();$('month').click()");
     await wait("month===current && !$('content').inert");
     console.log('PASS offline PDF statement, invoice, PNG/JPEG OCR, preview, commit and duplicate prevention');

@@ -4,6 +4,35 @@ function localBankLabel(s) {
     return s.toUpperCase().replace(/İ/g,'I').replace(/Ş/g,'S').replace(/Ç/g,'C')
         .replace(/Ğ/g,'G').replace(/Ü/g,'U').replace(/Ö/g,'O').replace(/\s+/g,' ').trim();
 }
+// Match whole merchant tokens only. Conflicting signals need human review.
+const localMerchantRules=[
+    ['Market',/\b(?:MIGROS(?:JET)?(?! YEMEK\b)|BIM|A ?101|SOK|CARREFOUR ?SA|MACROCENTER|TARIM KREDI MARKET|HAKMAR|(?:SUPER|HIPER)?MARKET(?:I|LERI)?|BAKKAL)\b/],
+    ['Eczane',/\bECZANE(?:SI)?\b/],
+    ['Sağlık',/\b(?:HASTANE(?:SI)?|POLIKLINIGI|KLINIK|DIS KLINIGI|TIP MERKEZI)\b/],
+    ['Yemek',/\b(?:YEMEK ?SEPETI|GETIR ?YEMEK|TRENDYOL YEMEK|MIGROS YEMEK)\b/],
+    ['Kafe ve restoran',/\b(?:KAFE|CAFE|KAHVECISI|KAHVE DUNYASI|COFFEE|STARBUCKS|RESTORAN|RESTAURANT|LOKANTA(?:SI)?|BURGER KING|MCDONALD ?S|PIZZA|KEBAP|DONER|PASTANE(?:SI)?)\b/],
+    ['Yakıt',/\b(?:AKARYAKIT|BENZIN ISTASYONU|PETROL OFISI|SHELL|OPET|AYTEMIZ|SUNPET)\b/],
+    ['Ulaşım',/\b(?:ISTANBUL ?KART|ANKARA ?KART|IZMIRIM KART|BITAKSI|TAKSI|UBER|TCDD|IETT)\b/],
+    ['Otopark ve geçiş',/\b(?:ISPARK|OTOPARK(?:I)?|HGS|OGS|OTOYOL)\b/],
+    ['Giyim',/\b(?:LC WAIKIKI|LCW|DEFACTO|KOTON|BOYNER|ZARA|MAVI GIYIM|GIYIM|AYAKKABI)\b/],
+    ['Kişisel',/\b(?:GRATIS|WATSONS|ROSSMANN|KUAFOR|BERBER|KOZMETIK)\b/],
+    ['Teknoloji',/\b(?:TEKNOSA|MEDIA ?MARKT|VATAN BILGISAYAR)\b/],
+    ['Dijital abonelikler',/\b(?:NETFLIX|SPOTIFY|YOUTUBE PREMIUM|DISNEY PLUS|AMAZON PRIME|BLUTV|EXXEN)\b/],
+    ['İnternet',/\b(?:TURKNET|SUPERONLINE|KABLONET|TTNET)\b/],
+    ['Elektrik',/\b(?:ELEKTRIK|ENERJISA|BEDAS)\b/],
+    ['Doğal gaz',/\b(?:DOGAL ?GAZ|IGDAS|BASKENTGAZ)\b/],
+    ['Su',/\b(?:ISKI|ASKI|IZSU|BUSKI|SU IDARESI)\b/],
+    ['Evcil hayvan',/\b(?:PET ?SHOP|VETERINER)\b/],
+    ['Kültür ve hobi',/\b(?:KITABEVI|KITAPCI|KITAP YURDU|KITAPYURDU)\b/],
+    ['Tatil ve seyahat',/\b(?:OTEL|HOTEL|AIRBNB|TURK HAVA YOLLARI|PEGASUS HAVA)\b/],
+    ['Spor',/\b(?:MACFIT|SPOR SALONU)\b/],
+    ['Sigorta',/\bSIGORTA\b/]
+];
+function localMerchantCategory(place) {
+    const label=localBankLabel(place.normalize('NFKC')).replace(/[^A-Z0-9]+/g,' ').trim();
+    const matches=localMerchantRules.filter(([,pattern])=>pattern.test(label));
+    return matches.length===1 ? matches[0][0] : 'Diğer';
+}
 const bankMonths=['OCAK','SUBAT','MART','NISAN','MAYIS','HAZIRAN','TEMMUZ','AGUSTOS','EYLUL','EKIM','KASIM','ARALIK'];
 const localForeignCurrency=/[$€£¥]|\b(?:USD|EUR|GBP|CHF|JPY|CAD|AUD|DOLAR|EURO)\b/;
 function localBankDates(text) {
@@ -54,6 +83,12 @@ function localBankTable(lines,state) {
                 kind:/^(?:ISLEM |TL )?TUTAR/.test(m[0])?'amount':
                     m[0]==='BAKIYE'?'balance':/^(KALAN|USD|EUR)/.test(m[0])?'excluded':'reward'
             }));
+            // Enpara card statements show credits as negatives. Only accept
+            // purchases with an empty installment cell and explicit TL amount.
+            if(label==='ISLEM TARIHI ACIKLAMA TAKSIT TUTAR') {
+                const installment=offsets.get(label.indexOf('TAKSIT'));
+                slots.unshift({kind:'installment',x:installment?.x,width:installment?.width});
+            }
             const multiple=slots.length>1 || /USD|EUR|TAKSIT|BAKIYE|PUAN|BONUS|PARAFPARA|BANKKART/.test(label);
             state.slots=multiple ? slots : null;
             // Only separately located USD/EUR columns can be discarded safely.
@@ -101,12 +136,14 @@ function localBankTable(lines,state) {
         for(const [i,slot] of slots.entries()) {
             const field=text(cells[i]);
             if(slot.kind==='amount') value=field;
+            else if(slot.kind==='installment' && field) invalid=true;
             else if(slot.kind==='excluded' && !/^(?:-|0[.,]00)?$/.test(field)) invalid=true;
             else if(slot.kind==='reward' && field && !/^(?:-|[\d.,]+(?: TL)?)$/i.test(field)) invalid=true;
             else if(slot.kind==='balance' && !/^-?[\d.,]+(?: TL)?$/i.test(field)) invalid=true;
         }
         // Account balances alone do not establish debit direction.
         if(slots.some(s=>s.kind==='balance') && !/^[-−]/.test(value)) invalid=true;
+        if(slots[0]?.kind==='installment' && !/^[\d.]+,\d{2}\s*TL$/i.test(value)) invalid=true;
         if(!/^[-−]?\s*(?:TL\s*|₺\s*)?[\d.,]+(?:\s*(?:TL|TRY|₺))?$/i.test(value)) invalid=true;
         out.push(invalid ? date : text(prefix)+' '+value);
     }
@@ -213,7 +250,7 @@ function parseLocalDocument(pages) {
     for (const line of lines) {
         const label=fold(line);
         if(/^(?:ISLEM )?TARIH(?:I)?\b/.test(label) && !line.match(dates))
-            uncertain=localForeignCurrency.test(label) || /BAKIYE|BONUS|PUAN|PARAFPARA|BANKKART|KALAN BORC|KALAN TUTAR|CHIP[- ]?PARA/.test(label);
+            uncertain=localForeignCurrency.test(label) || /TAKSIT|BAKIYE|BONUS|PUAN|PARAFPARA|BANKKART|KALAN BORC|KALAN TUTAR|CHIP[- ]?PARA/.test(label);
         const tokens = line.match(dates);
         if (!tokens) continue;
         const date = dateOf(tokens[0]);
@@ -232,5 +269,5 @@ function parseLocalDocument(pages) {
     }
     if (!rows.length) return fail('Güvenle ayrıştırılabilen TL harcaması bulunamadı. Tarih, iş yeri ve tutarı kontrol et.');
     const warnings = skipped ? ['Tarih içeren '+skipped+' satır atlandı. İade, taksit, döviz ve belirsiz sütunları belgede kontrol et.'] : [];
-    return {rows,warnings};
+    return {rows,warnings,isStatement:true};
 }

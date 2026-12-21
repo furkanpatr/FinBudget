@@ -372,10 +372,11 @@ main:has(#panel:not([hidden])){padding:16px}
 #welcome .trialHint{font-size:14px;margin-top:10px}
 #addMenu button small{white-space:normal}
 
-.subscriptions { padding:14px 16px; border-radius:16px; background:light-dark(#f1f5fd,#25334b); margin-bottom:16px; overflow-wrap:anywhere }
-.subscriptions p { color:light-dark(#475974,#c3cfe3); margin:6px 0 12px; font-size:.9rem }
-.subscriptions .sectionTitle { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px }
-.subscriptions .tools { margin:0; flex-wrap:wrap }
+.subscriptions{margin-bottom:12px;overflow-wrap:anywhere}
+.subscriptions button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;min-height:44px}
+.subscriptions small{display:block;margin-top:6px;color:light-dark(#475974,#c3cfe3)}
+#payments .agendaActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 0}
+#payments .agendaActions button{min-height:44px;padding:8px 4px;white-space:normal;overflow-wrap:anywhere}
 
 .scoreReason,.effectList{background:light-dark(white,#1b2435);padding:16px;border-radius:16px;margin:14px 0;overflow-wrap:anywhere}
 .scoreReason{border-left:4px solid light-dark(#3365c7,#3c4961)}

@@ -119,6 +119,18 @@ try {
     assert.equal(await run("$('themeToggle').hidden"),false);
     await run("setTheme('light');$('themeToggle').click()");
     assert.equal(await run("localStorage.getItem('finbudget.theme')"),'dark');
+    await wait("!!$('payments').querySelector('.agendaActions')");
+    assert.deepEqual(await run(`(()=>{
+        const buttons=[...$('payments').querySelectorAll('button')];
+        return [buttons.map(b=>b.textContent),$('plans').hidden,$('duePeriod').hidden,
+            !$('due').textContent,!$('payments').querySelector('.subscriptions'),
+            buttons.every(b=>b.offsetHeight>=44 && b.offsetTop===buttons[0].offsetTop && b.scrollWidth<=b.clientWidth+1)];
+    })()`),[['Ödeme planla','Tüm ödemeler'],true,true,true,true,true]);
+    await run("$('payments').querySelector('.agendaActions button:last-child').click()");
+    await wait("flow.open && !session.busy");
+    assert.deepEqual(await run("[...workspace.querySelectorAll('button[aria-pressed]')].map(b=>b.textContent)"),
+        ['Bekleyen','Ödenen','Abonelikler','Düzenli','Geçmiş']);
+    await run("$('flowClose').click()");
     await run("$('themeToggle').click()");
     assert.equal(await run("getComputedStyle(document.documentElement).colorScheme"),'light');
     assert.equal(await run("!$('search').getClientRects().length && !$('kinds').getClientRects().length"),true);

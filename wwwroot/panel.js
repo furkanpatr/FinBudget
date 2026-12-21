@@ -209,7 +209,9 @@ function render(data) {
     $('net').textContent = money(figures.net/100);
     renderMonthlySummary(data,figures);
     for (const id of ['payments','installments']) $(id).replaceChildren();
-    $('due').textContent = month===current ? money(totalCents(payments)/100) : '';
+    const dueCents=month===current ? totalCents(payments) : 0;
+    $('due').textContent = dueCents ? money(dueCents/100) : '';
+    $('duePeriod').hidden=!dueCents;
     const signal = request.signal;
     const ledgerReady = showRecent(data,signal);
     async function openLedger(expense) {
@@ -219,7 +221,7 @@ function render(data) {
     bindViews(data,request.signal);
     $('incomeCard').onclick = ()=>openLedger(false);
     $('expenseCard').onclick = ()=>openLedger(true);
-    if (!installments?.length) $('installments').append(element('p','Bu ay taksit yok.'));
+    $('plans').hidden=!installments?.length;
     installments?.forEach(p=>line('installments',p.place || 'Alışveriş',p.amount,
         [p.card,p.number+'/'+p.count,p.remaining ? p.remaining+' taksit kaldı':'Son taksit'].filter(Boolean).join(' · ')));
 }

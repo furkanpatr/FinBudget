@@ -9,14 +9,14 @@ function localDocumentScreen() {
             const signal=session.controller.signal;
             const cancel=action('Vazgeç',closeFlow);
             $('flowInfo').append(' ',cancel);
-            const {documentId,rows,warnings}=await readLocalDocument(item,signal);
+            const {documentId,rows,warnings,isStatement}=await readLocalDocument(item,signal);
             signal.throwIfAborted();
             if(!rows.length) throw Error(warnings.join(' '));
             const [history,rowIds]=await Promise.all([
                 api('document-expenses/'+documentId),localDocumentRowIds(documentId,rows)
             ]);
             signal.throwIfAborted();
-            reviewLocalDocument(documentId,rows,warnings,history,rowIds);
+            reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement);
         });
     },true);
     page(element('p','Banka ekstresi, fiş veya fatura seç. Belgen cihazında okunur. Yalnızca onayladığın giderler kaydedilir.'),
@@ -127,11 +127,33 @@ async function readLocalDocument(file,signal) {
     }
 }
 
-function reviewLocalDocument(documentId,rows,warnings,history,rowIds) {
+function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement) {
     const list=block(),summary=element('b');
     const save=action('Seçilenleri kaydet',submit,true);
     const data=session.data;
     const models=[];
+    const other=data.expenseCategories.find(c=>c.name==='Diğer');
+    const suggestedCategory=place=>{
+        if(!isStatement) return other.id;
+        const name=localMerchantCategory(place);
+        return data.expenseCategories.find(c=>c.name===name)?.id ?? other.id;
+    };
+    const method=choice(data.paymentMethods,null,'Yöntem seç');
+    const all=control('checkbox','',{required:false});
+    const toggle=field('',all);
+    toggle.className='pick';
+    toggle.append(element('span','Hepsini seç'));
+    all.onchange=()=>{
+        for(const m of models) {
+            if(m.box.checked===all.checked) continue;
+            m.box.checked=all.checked;
+            m.showFields();
+        }
+        update();
+    };
+    method.onchange=()=>{
+        for(const m of models) if(m.method) m.method.value=method.value;
+    };
     const key=(date,amount)=>date+'|'+Math.round(amount*100);
     const existing=new Set(history.existing.map(e=>key(e.date,e.amount)));
     function update() {
@@ -150,6 +172,9 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds) {
             if(m.amount.validity.valid) cents+=Math.round(value*100);
         }
         summary.textContent=count+' gider · '+money(cents/100);
+        all.checked=count>0 && count===models.length;
+        all.indeterminate=count>0 && count<models.length;
+        all.disabled=!models.length;
         save.disabled=!count;
     }
     rows.forEach(({date,amount,place},index)=>{
@@ -167,19 +192,25 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds) {
         if(done) return;
         const m={box,row,rowId};
         models.push(m);
-        box.onchange=()=>{
+        m.showFields=()=>{
             if(!m.fields) {
                 m.place=control('text',place,{maxLength:100});
                 m.amount=amountField(amount);
                 m.date=dateField(date);
-                m.category=choice(data.expenseCategories,null,'Kategori seç');
-                m.method=choice(data.paymentMethods,null,'Yöntem seç');
+                m.category=choice(data.expenseCategories,suggestedCategory(place));
+                m.category.required=false;
+                let manual=false;
+                m.category.onchange=()=>{manual=true;};
+                m.place.oninput=()=>{
+                    if(!manual) m.category.value=suggestedCategory(m.place.value);
+                };
+                m.method=choice(data.paymentMethods,method.value,'Yöntem seç');
                 m.repeat=control('checkbox');
                 m.warning=field('',m.repeat);
                 m.warning.className='pick';
                 m.warning.append('Aynı tarih ve tutarda gider var. Bu ayrı bir alışveriş.');
                 const grid=block(field('Tutar (₺)',m.amount),field('Tarih',m.date),
-                    field('Kategori',m.category),field('Ödeme yöntemi',m.method));
+                    field('Kategori (isteğe bağlı)',m.category),field('Ödeme yöntemi',m.method));
                 grid.className='formGrid';
                 m.fields=block(field('Harcama yeri',m.place),grid,m.warning);
                 m.fields.oninput=()=>{
@@ -195,6 +226,9 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds) {
             }
             m.fields.hidden=!box.checked;
             m.repeat.checked=false;
+        };
+        box.onchange=()=>{
+            m.showFields();
             update();
         };
     });
@@ -203,7 +237,7 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds) {
         for(const m of models.filter(m=>m.box.checked)) {
             if(!valid(m.fields)) return;
             chosen.push({row:m.row,rowId:m.rowId,place:m.place.value.trim(),date:m.date.value,amount:amountOf(m.amount),
-                categoryId:Number(m.category.value),paymentMethodId:Number(m.method.value),separatePurchase:m.repeat.checked});
+                categoryId:Number(m.category.value || other.id),paymentMethodId:Number(m.method.value),separatePurchase:m.repeat.checked});
         }
         if(chosen.length) runFlow('Giderler kaydediliyor…',async()=>{
             const result=await api('document-expenses','POST',{documentId,rows:chosen});
@@ -214,6 +248,8 @@ function reviewLocalDocument(documentId,rows,warnings,history,rowIds) {
     bar.classList.add('confirmBar');
     page(actions(element('b',rows.length+' gider adayı'),action('Başka belge seç',localDocumentScreen)),
         element('p','Yalnızca TL harcamalarını seç. Tarih, iş yeri ve tutarı belgenle karşılaştırıp düzeltebilirsin.'),
-        ...warnings.map(w=>element('p',w)),list,bar);
+        ...warnings.map(w=>element('p',w)),
+        ...(models.length>1?[field('Tüm giderler için ödeme yöntemi',method)]:[]),
+        toggle,list,bar);
     update();
 }

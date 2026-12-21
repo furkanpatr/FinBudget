@@ -5,6 +5,15 @@ import {runInNewContext} from 'node:vm';
 const source = readFileSync(new URL('../wwwroot/local-document-parser.js',import.meta.url),'utf8');
 const parser = runInNewContext(source+'\nparseLocalDocument');
 const table=runInNewContext(source+'\nlocalBankTable');
+const category=runInNewContext(source+'\nlocalMerchantCategory');
+for(const [merchant,expected] of [
+    ['POS*BİM A.Ş. 001','Market'],['A-101 / Ankara','Market'],['şok marketlerİ','Market'],
+    ['Kent Eczanesi','Eczane'],['Yeni Kitabevi','Kültür ve hobi'],['OPET 001','Yakıt'],
+    ['Migros Yemek','Yemek'],['İSPARK','Otopark ve geçiş'],['İstanbulkart','Ulaşım'],
+    ['NETFLIX.COM','Dijital abonelikler'],['Kahve Dünyası','Kafe ve restoran'],
+    ['BİMTAŞ','Diğer'],['Örnek Ltd. Şti.','Diğer'],['Market Kafe','Diğer'],
+    ['Trendyol','Diğer'],['','Diğer']
+]) assert.equal(category(merchant),expected,merchant);
 const parse = (...pages)=>structuredClone(parser(pages));
 function rejected(text) {
     const {rows,warnings} = parse(text);
@@ -85,6 +94,31 @@ assert.equal(parse('2026-01-01 Market 1,00\n'.repeat(500)).rows.length,500);
 const cells=(...values)=>values.map((text,i)=>typeof text==='string'
     ? {text,x:[10,105,260,350,475][i],width:text.length*5} : text).filter(w=>w?.text);
 const columns={};
+const cardState={};
+const cardHeader=cells('İşlem tarihi','Açıklama','Taksit','Tutar');
+const cardFirst=table([
+    cardHeader,
+    cells('11/03/2025','Kitapçı','','1.234,56 TL'),
+    cells('11/03/2025','Market','','- 20,00 TL'),
+    cells('11/03/2025','Kafe','','−5,00 TL'),
+    cells('11/03/2025','Mağaza','1/2','59,99 TL'),
+    cells('11/03/2025','Boş','30,00 TL',''),
+    cells('11/03/2025','Döviz','','19,00 EUR'),
+    cells('11/03/2025','Belirsiz','','19,00'),
+    cells('11/03/2025','Hassas','','19,001 TL')
+],cardState);
+const cardNext=table([
+    cells('12/03/2025','Büfe','','0,01 TL'),
+    cardHeader,
+    cells('13/03/2025','Fırın','','25,00 TL')
+],cardState);
+assert.deepEqual(parse(cardFirst,cardNext).rows,[
+    {date:'2025-03-11',place:'Kitapçı',amount:1234.56},
+    {date:'2025-03-12',place:'Büfe',amount:.01},
+    {date:'2025-03-13',place:'Fırın',amount:25}
+]);
+rejected('İşlem tarihi Açıklama Taksit Tutar\n11/03/2025 Market - 20,00 TL');
+rejected(table([cells('İşlem tarihi Açıklama Taksit Tutar'),cells('11/03/2025','Market','','20,00 TL')],{}));
 const first=table([
     cells('İşlem','Açıklama','Tutar','Kalan Borç','ParafPara'),
     cells('Tarihi','','(TL)','(TL)/Taksit','(TL)'),

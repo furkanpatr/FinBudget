@@ -249,22 +249,25 @@ async function agendaView(data,signal) {
         p.nextDueDate<=shift(data.today,0,7));
     const open = tab=>startFlow('Ödemeleri yönet',data,()=>paymentScreen(tab));
     const toolbar = token ? actions(action('Ödeme planla',()=>editView('Ödemeler',data,()=>planEditor(false)),true),
-        action('Düzenli planlar'+(due.length?' · '+due.length+' vadesi geldi':''),()=>open('Düzenli')),
-        action('Tüm ödemeler',()=>open('Bekleyen')),action('Geçmiş',()=>open('Geçmiş'))) : element('p');
+        action('Tüm ödemeler',()=>open('Bekleyen'))) : null;
+    if(toolbar) toolbar.classList.add('agendaActions');
     const active = recurring.filter(p=>p.automatic && p.isActive).sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate));
     const fixed = active.reduce((sum,p)=>sum+Math.round(p.amount*100),0);
-    const summary = block(element('strong','Aylık sabit giderler'),element('b',money(fixed/100)));
-    summary.className = 'sectionTitle';
     const next = active[0];
-    const subscriptions = block(summary,element('p',next?
-        active.length+' aktif abonelik · Sıradaki '+next.name+' · '+displayDate(next.nextDueDate)+' · '+money(next.amount)
-        :'Aktif aylık aboneliğin yok.'),
-        actions(action('Abonelikler ('+recurring.filter(p=>p.automatic).length+')',()=>open('Abonelikler'))));
-    subscriptions.className = 'subscriptions';
+    const nodes=[];
+    if(next || !token) {
+        const manage=action('Abonelikler',()=>open('Abonelikler'));
+        if(next) manage.append(element('b',money(fixed/100)+' / ay'));
+        const subscriptions=block(manage);
+        if(next) subscriptions.append(element('small','Sıradaki · '+next.name+' · '+displayDate(next.nextDueDate)+' · '+money(next.amount)));
+        subscriptions.className='subscriptions';
+        nodes.push(subscriptions);
+    }
+    if(due.length) nodes.push(action(due.length+' düzenli ödemenin vadesi geldi ›',()=>open('Düzenli')));
+    if(!pending.length && !due.length && !next) nodes.push(element('p','Bekleyen ödemen yok.'));
+    if(toolbar) nodes.push(toolbar);
     const schedule = block();
     schedule.className = 'list';
-    if (due.length) schedule.append(element('p','Vadesi gelen düzenli planları bekleyen ödemelere eklemek için Düzenli planlar bölümünü aç.'));
-    if (!pending.length) schedule.append(element('p','Bekleyen ödemen yok.'));
     for (const p of pending) {
         const date=p.plannedDate;
         const when=date<data.today?'Gecikti · '+displayDate(date):date===data.today?'Bugün':
@@ -279,7 +282,8 @@ async function agendaView(data,signal) {
             action('Ödendi',()=>editView('Ödemeler',data,()=>payPlan(p)),true)));
         schedule.append(row);
     }
-    return {nodes:[subscriptions,toolbar,schedule],pending,due,upcoming};
+    if(pending.length) nodes.push(schedule);
+    return {nodes,pending,due,upcoming};
 }
 
 async function budgetView(data,signal) {
