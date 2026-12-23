@@ -58,39 +58,83 @@ function localBankHeading(top,bottom) {
 }
 
 // In channel statements the description can contain the cash amount, and
-// the last number is the balance. Only the penultimate column is a debit.
-function localAccountMovement(line,columns) {
+// the last number is the balance. Only the penultimate column sets direction.
+function localAccountMovement(line,state,source) {
+    const {columns}=state;
     const date=line[0].text;
-    if(!/^\d{2}\/\d{2}\/\d{4}$/.test(date)) return '';
-    if(!columns || line.length!==5) return date;
+    const omit=reason=>{ source.reason=reason; return date.slice(0,10); };
+    if(!/^\d{2}\/\d{2}\/\d{4}$/.test(date)) return omit('Tarih sütunu okunamadı.');
+    if(!state.tlAccount) return omit('TL hesabı doğrulanamadı.');
+    if(!columns || line.length!==5) return omit('İşlem sütunları eksik veya ayrıştırılamadı.');
     const [,channel,description,amount,balance]=line;
     const [start,via,,value,remaining]=columns;
     if(Math.abs(line[0].x-start)>10 || Math.abs(channel.x-via)>15 ||
         description.x<=channel.x || description.x>=value ||
         amount.x<value-28 || amount.x+amount.width>remaining ||
-        balance.x<remaining-12 || balance.x<=amount.x+amount.width) return date;
+        balance.x<remaining-12 || balance.x<=amount.x+amount.width) return omit('Tutar ile bakiye sütunları ayrıştırılamadı.');
     const decimal=/^-?(?:\d{1,8}|\d{1,3}(?:,\d{3}){1,2})\.\d{2}$/;
-    if(!decimal.test(amount.text) || !amount.text.startsWith('-') || !decimal.test(balance.text)) return date;
+    if(!decimal.test(amount.text) || !decimal.test(balance.text)) return omit('Tutar veya bakiye biçimi geçersiz.');
     const label=localBankLabel(description.text);
-    if(localForeignCurrency.test(label) || /\b(?:IADE|IPTAL|TAKSIT)\w*/.test(label)) return date;
+    if(localForeignCurrency.test(label)) return omit('Dövizli işlem.');
+    if(/\b(?:IADE|IPTAL|TAKSIT|VIRMAN|TERS ISLEM|REFUND)\w*/.test(label)) return omit(localSkipReason(label));
+    const debit=amount.text.startsWith('-');
+    const valueText=amount.text.replace(/^-|,/g,'').replace('.',',');
+    const incoming=/^TRANSFER ISLEMLERI - GONDEREN *:|^KART ISLEMLERI - GON *:.* PARA TRANSFERI$/.test(label);
+    const outgoing=/^TRANSFER ISLEMLERI - ALICI *:/.test(label);
+    if(incoming || outgoing) {
+        if((incoming && /\bALICI *:/.test(label)) ||
+            (outgoing && /\bGONDEREN *:/.test(label))) return omit('Gönderen ve alıcı birlikte belirtilmiş.');
+        // Do not retain names, references, IBANs or free-form transfer notes.
+        if(incoming===debit) {
+            (state.transfers??=[]).push({date,value:valueText,review:true,credit:!debit,source});
+            return '';
+        }
+        const kind=label.match(/\b(EFT|FAST|HAVALE)\b/)?.[1];
+        const place=(incoming?'Gelen ':'Giden ')+(kind==='HAVALE'?'havale':kind || 'transfer');
+        (state.transfers??=[]).push({date,place,value:valueText,incoming,source});
+        return '';
+    }
+    if(!debit) return omit('Gelen para kaynağı doğrulanamadı.');
     let place;
     if(/^(?:MEVDUAT|TRANSFER) ISLEMLERI - BSMV(?: TAHSILATI)?$/.test(label)) place='BSMV';
     else if(label==='TRANSFER ISLEMLERI - KOMISYON TAHSILATI') place='Banka komisyonu';
     else if(/^MEVDUAT ISLEMLERI - ATM\b.* PARA CEKME KOMISYONU$/.test(label)) place='ATM komisyonu';
-    else if(/^(?:POS|ALISVERIS|KARTLI ALISVERIS) - /.test(label))
-        place=description.text.slice(description.text.indexOf(' - ')+3).trim();
-    if(!place || /PARA CEKME|NAKIT AVANS/.test(localBankLabel(place))) return date;
-    return date+' '+place+' '+amount.text.replace(/,/g,'').replace('.',',');
+    if(place) {
+        (state.fees??=[]).push({date,place,value:valueText,source});
+        return '';
+    }
+    if(!/^(?:POS|ALISVERIS|KARTLI ALISVERIS) - /.test(label)) return omit(localSkipReason(label));
+    const merchant=description.text.slice(description.text.indexOf(' - ')+3).trim();
+    if(!merchant || /PARA CEKME|NAKIT AVANS/.test(localBankLabel(merchant))) return omit(localSkipReason(label));
+    return date+' '+merchant+' -'+valueText;
+}
+
+// Reasons are fixed strings. Never include bank descriptions or identifiers.
+function localSkipReason(label) {
+    if(localForeignCurrency.test(label)) return 'Dövizli işlem.';
+    if(/\b(?:IADE|IPTAL|TERS ISLEM|REFUND)/.test(label)) return 'İade veya iptal.';
+    if(/\bTAKSIT/.test(label)) return 'Taksitli işlem.';
+    if(/PARA CEK|NAKIT (?:AVANS|CEK)/.test(label)) return 'Nakit çekimi.';
+    if(/\bVIRMAN/.test(label)) return 'Virman.';
+    if(/\b(?:EFT|HAVALE|FAST|TRANSFER)\b/.test(label)) return 'Transfer yönü doğrulanamadı.';
+    if(/\b(?:KART\w* (?:BORC|ODEME)|BORC\w* ODEME)/.test(label)) return 'Kart veya borç ödemesi.';
+    if(/\b(?:GELEN|GELIR|MAAS|ALACAK|YATAN|TAHSILAT|CREDIT)/.test(label)) return 'Alacak veya gelir satırı.';
+    return 'İşlem türü veya açıklama doğrulanamadı.';
 }
 
 // Preserve column geometry until the TL cell is known. A blank amount must
 // never shift a reward, a balance or a foreign amount into the expense.
 function localBankTable(lines,state) {
     const out=[];
+    const pages=state.positions??=[];
+    const positions=[];
+    pages.push(positions);
     const header=/^(?:ISLEM )?TARIH(?:I)? (?:DONEM ICI ISLEMLER|ISLEMLER|(?:ISLEM )?ACIKLAMA(?:SI)?) /;
     const column=/KALAN (?:BORC|TUTAR)|(?:USD|EUR) TUTAR|(?:TL |ISLEM )?TUTAR(?:I)?\b|PARAFPARA|(?:WORLD)?PUAN|BONUS|BANKKART LIRA|CHIP[- ]?PARA|BAKIYE/g;
     const text=words=>words.map(w=>w.text).join(' ');
     for(let n=0;n<lines.length;n++) {
+        const source={page:pages.length,row:n+1};
+        positions[out.length]=source;
         const merged=localBankHeading(lines[n],lines[n+1]);
         const line=merged || lines[n];
         if(merged) n++;
@@ -101,6 +145,7 @@ function localBankTable(lines,state) {
             if(!state.tlAccount) state.columns=null;
         }
         if(/^ISLEM TARIHI KANAL\*? ISLEM ACIKLAMASI TUTAR BAKIYE$/.test(label)) {
+            state.account=true;
             state.channelTable=true;
             state.slots=null;
             state.columns=state.tlAccount && line.length===5 ? line.map(w=>w.x) : null;
@@ -108,11 +153,30 @@ function localBankTable(lines,state) {
             continue;
         }
         if(state.channelTable && !header.test(label)) {
-            if(/^\d{2}\/\d{2}\/\d{4}\b/.test(raw)) out.push(localAccountMovement(line,state.columns));
+            if(/^\d{2}\/\d{2}\/\d{4}\b/.test(raw)) {
+                // A wrapped description straddles the centered date and amounts.
+                const top=lines[n-1],bottom=lines[n+1];
+                if(line.length===4 && top?.length===1 && bottom?.length===1 &&
+                    /^TRANSFER ISLEMLERI - (ALICI|GONDEREN) *:/.test(localBankLabel(top[0].text)) &&
+                    Math.abs(top[0].x-bottom[0].x)<2 && top[0].x>line[1].x && top[0].x<line[2].x &&
+                    Math.abs((top[0].y+bottom[0].y)/2-line[0].y)<1 &&
+                    top[0].y-bottom[0].y<=line[0].h*1.5) {
+                    const description={...top[0],text:text([...top,...bottom])};
+                    out.push(localAccountMovement([line[0],line[1],description,line[2],line[3]],state,source));
+                    n++;
+                } else out.push(localAccountMovement(line,state,source));
+            } else if(state.columns && line.length>=4 &&
+                line.at(-2).x>=state.columns[3]-28 && line.at(-1).x>=state.columns[4]-12) {
+                // Both numeric columns exist, but no usable date. Do not expose
+                // the first cell (it might be an account or a person's name).
+                (state.undated??=[]).push({...source,reason:'İşlem tarihi okunamadı.'});
+                out.push('');
+            }
             continue;
         }
         state.channelTable=false;
         if(header.test(label) && /TUTAR|BAKIYE|PUAN|BONUS|PARAFPARA|BANKKART/.test(label)) {
+            if(/\bBAKIYE\b/.test(label)) state.account=true;
             const offsets=new Map();
             let pos=0;
             for(const w of line) {
@@ -178,7 +242,10 @@ function localBankTable(lines,state) {
         for(const [i,slot] of slots.entries()) {
             const field=text(cells[i]);
             if(slot.kind==='amount') value=field;
-            else if(slot.kind==='installment' && field) invalid=true;
+            else if(slot.kind==='installment' && field) {
+                invalid=true;
+                source.reason='Taksit sütunu dolu.';
+            }
             else if(slot.kind==='excluded' && !/^(?:-|0[.,]00)?$/.test(field)) invalid=true;
             else if(slot.kind==='reward' && field && !/^(?:-|[\d.,]+(?: TL)?)$/i.test(field)) invalid=true;
             else if(slot.kind==='balance' && !/^-?[\d.,]+(?: TL)?$/i.test(field)) invalid=true;
@@ -187,8 +254,16 @@ function localBankTable(lines,state) {
         if(slots.some(s=>s.kind==='balance') && !/^[-−]/.test(value)) invalid=true;
         if(slots[0]?.kind==='installment' && !/^[\d.]+,\d{2}\s*TL$/i.test(value)) invalid=true;
         if(!/^[-−]?\s*(?:TL\s*|₺\s*)?[\d.,]+(?:\s*(?:TL|TRY|₺))?$/i.test(value)) invalid=true;
+        if(invalid) source.reason??=localForeignCurrency.test(label)?'Dövizli işlem.':
+            !slots.length?'TL sütunu belirlenemedi.':
+            !value?'İşlem tutarı eksik.':
+            slots.some(s=>s.kind==='balance') && !/^[-−]/.test(value)?'Borç yönü doğrulanamadı.':
+            'TL tutarı veya sütunlar doğrulanamadı.';
         out.push(invalid ? date : text(prefix)+' '+value);
     }
+    // A continuation page can consist entirely of structured fees or transfers.
+    // Keep it distinct from an empty scan so it does not trigger a second OCR pass.
+    if(state.channelTable && out.length && out.every(s=>!s)) return 'İşlem Tarihi';
     return out.join('\n');
 }
 
@@ -209,13 +284,23 @@ function receiptLabel(label) {
 }
 
 // Only propose rows. Never save raw OCR text, skipped lines or account identifiers.
-function parseLocalDocument(pages) {
-    const fail = reason=>({rows:[],warnings:[reason]});
+function parseLocalDocument(pages,table={}) {
+    const skippedRows=[...(table.undated || [])];
+    let account=!!table.account;
+    const fail = reason=>({rows:[],warnings:[reason],account,skippedRows});
     if (!Array.isArray(pages) || !pages.length || pages.some(p=>typeof p!=='string') ||
         pages.reduce((sum,p)=>sum+p.length,0)>524288)
         return fail('Belgedeki metin boş veya çok uzun. Daha kısa bir belge seç.');
-    const lines = pages.join('\n').normalize('NFKC').split(/[\r\n\f]/)
-        .map(s=>localBankDates(s.trim().replace(/\s+/g,' '))).filter(Boolean);
+    const lines=[],sources=[];
+    for(const [p,page] of pages.entries()) {
+        const raw=page.normalize('NFKC').split(/\r\n|[\r\n\f]/);
+        for(const [r,value] of raw.entries()) {
+            const text=localBankDates(value.trim().replace(/\s+/g,' '));
+            if(!text) continue;
+            lines.push(text);
+            sources.push(table.positions?.[p]?.[r] || {page:p+1,row:r+1});
+        }
+    }
     if (!lines.length || lines.some(s=>s.length>1024))
         return fail('Belgenin satırları okunamadı. Daha net bir belge seç.');
     const fold = localBankLabel;
@@ -242,8 +327,10 @@ function parseLocalDocument(pages) {
         return name;
     }
     const labels = lines.map(s=>receiptLabel(fold(s)));
+    account ||= labels.some(s=>/^(?:VADESIZ )?HESAP HAREKETLERI\b|^VADESIZ HESAP\b/.test(s) ||
+        /^(?:ISLEM )?TARIH(?:I)?\b.*\bTUTAR\w*\b.*\bBAKIYE\b/.test(s));
     const pos=labels.some(s=>/^(?:POS|SATIS) FISI?\b/.test(s));
-    const statement=labels.some(s=>/\b(?:EKSTRE\w*|HESAP OZETI|HESAP HAREKETLERI)\b/.test(s) ||
+    const statement=account || labels.some(s=>/\b(?:EKSTRE\w*|HESAP OZETI|HESAP HAREKETLERI)\b/.test(s) ||
         /^ISLEM TARIHI (?:ACIKLAMA|ISLEM|DONEM|TUTAR)/.test(s) || (!pos && s==='ISLEM TARIHI'));
     const receipt=labels.some(s=>/^(?:E[- ]?ARSIV|E[- ]?FATURA|FATURA\w*|FISI?|(?:BILGI|SATIS|POS) FISI?|ODENECEK|TOPKDV|ARA TOPLAM|GENEL TOPLAM)\b/.test(s));
     const transaction=labels.some(s=>s.startsWith(s.match(dates)?.[0]+' ') && / [A-Z].* \S*\d[.,]\d\d?(?: ?TL)?$/.test(s));
@@ -306,9 +393,18 @@ function parseLocalDocument(pages) {
         return fail('Satıcı adı okunamadı. İş yerinin göründüğü bir belge seç.');
     }
     const rows = [];
-    let skipped = 0;
+    function omit(source,date,reason) {
+        skippedRows.push({page:source.page,row:source.row,date,reason});
+    }
+    // Only a fee identified by its account column may receive the fee flag.
+    for(const item of table.fees || []) {
+        const date=dateOf(item.date),amount=moneyOf(item.value,true);
+        if(!date || !amount) { omit(item.source,item.date,'Masraf tarihi veya tutarı geçersiz.'); continue; }
+        rows.push({date,amount,place:item.place,fee:true});
+        if(rows.length>500) return fail('En fazla 500 işlem okunabilir. Daha kısa bir ekstre seç.');
+    }
     let uncertain=false;
-    for (const line of lines) {
+    for (const [index,line] of lines.entries()) {
         const label=fold(line);
         if(/^(?:ISLEM )?TARIH(?:I)?\b/.test(label) && !line.match(dates))
             uncertain=localForeignCurrency.test(label) || /TAKSIT|BAKIYE|BONUS|PUAN|PARAFPARA|BANKKART|KALAN BORC|KALAN TUTAR|CHIP[- ]?PARA/.test(label);
@@ -322,13 +418,30 @@ function parseLocalDocument(pages) {
         if (uncertain || !line.startsWith(tokens[0]+' ') || tokens.length!==1 || !date || !place || !amount ||
             skip.test(fold(body)) || localForeignCurrency.test(fold(body)) ||
             /(?:\d[.,]\d| \d+$|[-−:₺]$|₺|\b(?:TL|TRY)\b)/i.test(place)) {
-            skipped++;
+            // Statement dates in page headings and ranges are not transactions.
+            if(line.startsWith(tokens[0])) {
+                const source=sources[index];
+                omit(source,tokens[0],source.reason || (!date?'Geçersiz işlem tarihi.':
+                    uncertain?'TL sütunu doğrulanamadı.':
+                    tokens.length!==1?'Birden fazla tarih bulundu.':
+                    (skip.test(fold(body)) || localForeignCurrency.test(fold(body)))?localSkipReason(fold(body)):
+                    !amount?'TL tutarı okunamadı.':'İş yeri doğrulanamadı.'));
+            }
             continue;
         }
         rows.push({date,place,amount});
         if (rows.length>500) return fail('En fazla 500 işlem okunabilir. Daha kısa bir ekstre seç.');
     }
+    // Only structured PDF columns can introduce transfers, never OCR or free text.
+    for(const item of table.transfers || []) {
+        const date=dateOf(item.date),amount=moneyOf(item.value,true);
+        if(!date || !amount) { omit(item.source,item.date,'Transfer tarihi veya tutarı geçersiz.'); continue; }
+        if(item.review) rows.push({date,amount,place:'Transfer',transfer:true,review:true,credit:item.credit});
+        else rows.push({date,place:item.place,amount,transfer:true,...(item.incoming?{income:true}:{})});
+        if(rows.length>500) return fail('En fazla 500 işlem okunabilir. Daha kısa bir ekstre seç.');
+    }
+    skippedRows.sort((a,b)=>a.page-b.page || a.row-b.row);
     if (!rows.length) return {...fail('Güvenle ayrıştırılabilen TL harcaması bulunamadı. Tarih, iş yeri ve tutarı kontrol et.'),unrecognized:true};
-    const warnings = skipped ? ['Tarih içeren '+skipped+' satır atlandı. İade, taksit, döviz ve belirsiz sütunları belgede kontrol et.'] : [];
-    return {rows,warnings,isStatement:true};
+    const warnings = skippedRows.length ? [skippedRows.length+' satır atlandı.'] : [];
+    return {rows,warnings,isStatement:true,account,skippedRows};
 }

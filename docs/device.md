@@ -32,13 +32,23 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 
 ## Ekstre, fiş ve fatura
 
-Çevrimdışı kurulum tamamlandıktan sonra **İşlem ekle → Belge oku** yolunu kullan. PDF, JPG veya PNG seç ve **Önizle** düğmesine bas. TL giderlerini tek tek seç, iş yerini, tarihi ve tutarı kontrol et. Kategori ve ödeme yöntemini seçip kaydet. İlk seçili giderin ayı açılır.
+Çevrimdışı kurulum tamamlandıktan sonra **İşlem ekle → Belge oku** yolunu kullan. PDF, JPG veya PNG seç ve **Önizle** düğmesine bas. Kaydetmek istediğin işlemlerin tarihini, açıklamasını, tutarını ve kategorisini kontrol et. Giderlerde ödeme yöntemini de kontrol et. Kaydettikten sonra ilk seçili işlemin ayı açılır.
 
-- Dosya sınırı 8 MB, PDF sınırı 20 sayfa ve en fazla 500 giderdir. Metin katmanı olmayan en fazla 3 sayfa ve fotoğraflar Türkçe OCR ile okunur. Parolalı PDF desteklenmez.
-- Ekstrede işlem tarihi, iş yeri ve tutar aynı satırda olmalıdır. Metin içeren PDF’lerde sütun başlıkları ve konumları kullanılır. Tutarın yanında puan, bonus, taksit, döviz veya bakiye sütunu varsa tutarın yeri açıkça belirlenmelidir. Bakiye sütunlu hesap hareketlerinde yalnızca eksi işaretli tutarlar önerilir.
+- Dosya sınırı 8 MB, PDF sınırı 20 sayfa ve en fazla 500 işlemdir. Metin katmanı olmayan en fazla 3 sayfa ve fotoğraflar Türkçe OCR ile okunur. Parolalı PDF desteklenmez.
+- Metin içeren PDF’lerde sütun başlıkları ve konumları kullanılır. Bakiye sütunlu hesap hareketlerinde gider için eksi işaretli işlem tutarı aranır. Puan, bonus ve bakiye tutarları aktarılmaz.
+- Desteklenen Kanal sütunlu TL vadesiz hesap PDF’lerinde gelen para, giden para ve banka masrafları ayrı gösterilir. Grup başlığı tüm grubu, alttaki gelir ve gider toplamları yalnız seçtiğin satırları gösterir. Grubun kutusuyla o grubu, **Tümünü seç** ile kaydedilebilir tüm satırları işaretle.
+- Açıklamadaki gönderen veya alıcı bilgisi tutarın işaretiyle çelişirse işlem **İncelenmesi gereken** grubuna taşınır. **İşlem türü** alanından sınıflandırdıktan sonra satırı seç. Yanlış sınıflandırılan satırları aynı alandan düzeltebilirsin. Hariç tutulanlar, inceleme bekleyenler ve daha önce aktarılanlar toplu seçime girmez. **Atlanan satırlar** bölümünde tanınabilen satırların sayfası, metindeki sırası ve atlama nedeni gösterilir.
+- Tanınan hesap hareketlerinde **Banka Transferi**, kredi kartı ekstrelerinde **Kredi Kartı** önerilir. Komisyonlar **Banka masrafları**, BSMV ve KKDF **Vergi ve harç** kategorisine önerilir. Kaydetmeden önce önerileri kontrol et.
+- Kendi hesapların arasındaki hareketi saklamak için **Kendi hesaplarım** seçip satırı işaretle. **Ayarlar → İç transferler** altında görebilirsin. Gelir ve gider toplamları değişmez. İki ayrı ekstrede aynı transferin iki yönü varsa tek kayıt için birini seç. **Hariç tut** seçersen o satır bu aktarımda kaydedilmez.
 - Paraf, Bonus, World ve Bankkart benzeri dört sütun düzeni sentetik PDF’lerle sınandı. Tüm bankaların ve ekstre sürümlerinin uyumluluğu doğrulanmadı. Tarama ve fotoğraflarda sütun konumları kaybolabilir. Her fiş veya faturayı tek dolu sayfa olarak seç. İadeleri, kart ödemelerini, taksitleri ve belirsiz satırları ayrıca kontrol et. Tanınmayan giderleri elle gir.
 - Fişlerde KDV, indirim, nakit ve para üstü ayrı birer harcama sayılmaz. Faturalarda varsa ödenecek tutar ve düzenleme tarihi kullanılır. Yalnızca son ödeme tarihi bulunan veya birden fazla farklı ödenecek tutar içeren belgelerde gider önerilmez. Faturayı henüz ödemediysen aynı harcamayı hem gider hem de planlı ödeme olarak kaydetme.
-- PDF.js, Tesseract ve Türkçe dil verisi ilk kurulumda uygulamayla birlikte önbelleğe alınır. Dosya ve ham metin sunucuya gönderilmez. Onaylanan satırların ve dosyanın dijital özetleri şifreli yedeğe dahildir. Aynı dosyanın aynı satırı, gider sonradan silinse de tekrar eklenmez. Önceki deneme sürümünde yalnızca satır numarasıyla kaydedilen bir belge için eksik giderleri elle ekle. Farklı dosyalardaki aynı tarih ve tutar ayrıca onay gerektirir.
+- PDF.js, Tesseract ve Türkçe dil verisi ilk kurulumda uygulamayla birlikte önbelleğe alınır. Dosya ve ham metin sunucuya gönderilmez. Onaylanan satırların ve dosyanın dijital özetleri şifreli yedeğe dahildir. Aynı satır tekrar kaydedilemez. Farklı ekstrelerde ilk okunan tarih, yön, tutar ve sadeleştirilmiş işlem adı karşılaştırılır. Benzer işlemleri ayrı ayrı inceleyip gerçekten farklıysa onayla.
+
+### Aktarımı geri alma
+
+**Ayarlar → Aktarım geçmişi** ekranında ilgili aktarımı bul. **Geri al** ile kayıtları incele ve onayla. Yalnızca o aktarımdaki değişmemiş kayıtlar kaldırılır. Düzenlenen ve ödemeye bağlı kayıtlar korunur. Silinmiş kayıtlar geri getirilmez. Geri alınan satırlar tekrar aktarılabilir.
+
+Önceki sürümlerde yapılan aktarımlar bu listede görünmez. Güncellemeden önce şifreli yedek al. Önceki kasalar okunabilir. Bu sürümle ilk belgeyi kaydettiğinde kasa içeriği sürüm 2’ye geçer. Yeni yedek ve kasaları açmak için güncel uygulama gerekir.
 
 ## Yerel test
 

@@ -9,6 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {updateFixture,seedUpdateData,exerciseUpdate,updateState} from './test-device-update.mjs';
 import {testDeviceDocuments} from './test-device-documents.mjs';
+import {testDeviceBatches} from './test-device-batches.mjs';
 
 const folder=mkdtempSync(join(tmpdir(),'finbudget-local-'));
 const failures=[];
@@ -151,6 +152,7 @@ try {
     const get="api('accounts','GET',null,new AbortController().signal).then(x=>x.map(a=>a.name))";
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
     const checkImported=await testDeviceDocuments(run,wait,opened);
+    await testDeviceBatches(run,wait,opened);
     if(fixture) await seedUpdateData(run);
     await run("document.querySelector('[data-target=settings]').click()");
     await wait("!!$('downloadVault')");

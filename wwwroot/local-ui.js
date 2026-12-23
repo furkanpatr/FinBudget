@@ -1,5 +1,66 @@
 'use strict';
 
+function localBatchScreen() {
+    runFlow('Aktarımlar okunuyor…',async()=>{
+        const batches=await api('document-batches');
+        const title=batch=>'Aktarım #'+batch.id+' · '+dateLabel(batch.date,{day:'numeric',month:'short',year:'numeric'});
+        const counts=batch=>batch.incomeCount+' gelir · '+batch.expenseCount+' gider · '+batch.internalCount+' iç transfer';
+        async function confirmUndo(batch) {
+            const entries=await api('document-batches/'+batch.id);
+            const preview=element('details');
+            preview.className='skippedRows';
+            preview.append(element('summary','Kayıtları kontrol et ('+entries.length+')'));
+            const list=element('ol');
+            const names={expenses:'Gider',incomes:'Gelir',internalTransfers:'İç transfer'};
+            for(const entry of entries) {
+                const line=entry.date ? [displayDate(entry.date),names[entry.type],entry.label,money(entry.amount)].filter(Boolean).join(' · ')
+                    : 'Daha önce silinmiş';
+                list.append(element('li',line+(entry.protected?' · Değişmeyecek':'')));
+            }
+            preview.append(list);
+            const cancel=action('Vazgeç',localBatchScreen);
+            const undo=action('Aktarımı geri al',()=>runFlow('Geri alınıyor…',async()=>{
+                const result=await api('document-batches/'+batch.id,'DELETE');
+                completed(result.removedCount+' kayıt kaldırıldı. '+result.protectedCount+' kayıt korundu.');
+            }));
+            undo.id='confirmBatchUndo';
+            page(element('h2',title(batch)),element('p',counts(batch)),preview,
+                element('p',(batch.count-batch.protectedCount)+' kayıt silinecek. Düzenlenen veya ödemeye bağlı kayıtlar korunur.'),
+                element('p','Devam etmeden önce şifreli yedek alman önerilir.'),actions(cancel,undo));
+            return cancel;
+        }
+        const cards=batches.map(batch=>{
+            const card=element('article');
+            card.append(element('h3',title(batch)),element('p',counts(batch)));
+            if(batch.protectedCount) card.append(element('p',batch.protectedCount+' kayıt korunuyor.'));
+            if(batch.count>batch.protectedCount) {
+                const undo=action('Geri al',async()=>{
+                    let cancel;
+                    await runFlow('Kayıtlar okunuyor…',async()=>{cancel=await confirmUndo(batch);});
+                    cancel?.focus();
+                });
+                undo.setAttribute('aria-label',title(batch)+' geri al');
+                card.append(undo);
+            }
+            return card;
+        });
+        page(element('p','Yalnızca bu özellik eklendikten sonra yapılan aktarımlar listelenir.'),
+            ...(cards.length?cards:[element('p','Henüz geri alınabilecek bir aktarım yok.')]));
+    });
+}
+function localTransfersScreen() {
+    runFlow('Transferler okunuyor…',async()=>{
+        const rows=await api('internal-transfers');
+        const cards=rows.sort((a,b)=>b.date.localeCompare(a.date)).map(row=>{
+            const card=element('article');
+            card.append(element('h3',row.place),element('p',displayDate(row.date)+' · '+
+                (row.income?'Gelen':'Giden')+' · '+money(row.amount)));
+            return card;
+        });
+        page(element('p','Kendi hesapların arasındaki transferler gelir ve gider toplamlarına dahil edilmez.'),
+            ...(cards.length?cards:[element('p','Henüz iç transfer yok.')]));
+    });
+}
 function localSettings() {
     const card=element('article'), status=element('p');
     status.setAttribute('role','status');
@@ -35,8 +96,12 @@ function localSettings() {
         forget.id='forgetSession';
         card.append(forget);
     }
+    const batches=action('Aktarım geçmişi',()=>startFlow('Aktarım geçmişi',null,localBatchScreen));
+    const transfers=action('İç transferler',()=>startFlow('İç transferler',null,localTransfersScreen));
+    batches.id='documentBatches';
+    transfers.id='internalTransfers';
     card.append(element('p','Tarayıcı verileri silinirse kayıtların kaybolur. Düzenli yedek al ve ayrı bir yerde sakla.'),
-        actions(download,restore),status);
+        actions(download,restore),status,actions(batches,transfers));
     return card;
 }
 let deviceChannel;

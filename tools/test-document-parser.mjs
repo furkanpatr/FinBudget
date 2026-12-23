@@ -120,9 +120,65 @@ const accountPage=table([
     debit('POS - İade'),debit('POS - Dükkan USD'),debit('POS - Kafe','-12.00','')
 ],account);
 const accountNext=table([debit('POS - Market','-1,234.56'),debit('Mevduat İşlemleri - BSMV','-1.00')],account);
-assert.deepEqual(parse(accountPage,accountNext).rows.map(r=>[r.place,r.amount]),[
-    ['ATM komisyonu',10.01],['Banka komisyonu',0.01],['BSMV',0.50],['Market',1234.56],['BSMV',1]
+const accountResult=structuredClone(parser([accountPage,accountNext],account));
+assert.equal(accountResult.account,true);
+assert.equal(accountResult.skippedRows.length,8);
+assert.deepEqual(accountResult.skippedRows[0],{page:1,row:4,date:'12/03/2025',reason:'Nakit çekimi.'});
+assert.match(accountResult.skippedRows.find(s=>s.row===5).reason,/Transfer/);
+assert.match(accountResult.skippedRows.find(s=>s.row===11).reason,/İade/);
+assert.match(accountResult.skippedRows.find(s=>s.row===12).reason,/Döviz/);
+const omitted={};
+const omittedPages=[table([cells('Hesap türü : TL Vadesiz Hesap'),channelHeader,
+    debit('ATM Para Çekme Gizli','-53.55')],omitted),table([
+    debit('Transfer İşlemleri - Gönderen: Gizli','0.00'),
+    debit('POS - İptal Gizli','-53.55'),
+    cells('Gizli','ATM','POS - Gizli','-53.55','9,999.99')
+],omitted)];
+const noRows=structuredClone(parser(omittedPages,omitted));
+assert.equal(noRows.account,true);
+assert.equal(noRows.rows.length,0);
+assert.deepEqual(noRows.skippedRows.map(r=>[r.page,r.row]),[[1,3],[2,1],[2,2],[2,3]]);
+assert.equal(noRows.skippedRows[3].date,undefined);
+assert.doesNotMatch(JSON.stringify(noRows),/Gizli|53.55|9,999/);
+assert.equal(parse('Hesap Hareketleri\n01.02.2020 Market -10,00').account,true);
+assert.equal(parse('Kredi Kartı Hesap Özeti\n01.02.2020 Market 10,00').account,false);
+const textStatement=parse('Tarih Açıklama Tutar Bakiye\r\n11/03/2025 Gizli 42,00 88,00');
+assert.equal(textStatement.account,true);
+assert.equal(textStatement.skippedRows[0].row,2);
+assert.doesNotMatch(JSON.stringify(textStatement),/Gizli|42,00|88,00/);
+const mixed={};
+const movement=(details,value)=>debit('Transfer İşlemleri - '+details,value);
+const wrapped=movement('Alıcı: Örnek','-20.25');
+const [description]=wrapped.splice(2,1);
+Object.assign(wrapped[0],{y:90,h:8});
+const transferPages=[table([cells('Hesap türü : TL Vadesiz Hesap'),channelHeader,
+    movement('Gönderen: Örnek EFT','1,200.01'),movement('Alıcı: Örnek Havale','-1,200.01'),
+    movement('Gönderen: İade','1.00'),movement('Gönderen: Örnek','-2.00'),
+    movement('Alıcı: Örnek','2.00'),movement('Gönderen: Örnek','0.00'),
+    movement('Gönderen: Örnek USD','50.00'),movement('Alıcı: Örnek','-1.234'),
+    movement('Alıcı: İade','100.00'),movement('Gönderen: Örnek USD','-10.00'),
+    movement('Gönderen: Alıcı: Örnek','-0.01'),movement('Alıcı: Örnek','0.00'),
+    movement('Alıcı: Örnek','12.345'),movement('Alıcı: Örnek','12.00').slice(0,4),
+    movement('Gönderen: Örnek','2.02').slice(0,4)
+],mixed),table([[{...description,y:95}],wrapped,[{text:'Mobil',x:description.x,y:85}],
+    debit('Kart İşlemleri - Gön: Örnek ATM Para Transferi','0.01')
+],mixed)];
+const movements=structuredClone(parser(transferPages,mixed)).rows;
+assert.deepEqual(movements.filter(r=>r.review),[
+    {date:'2025-03-12',amount:2,place:'Transfer',transfer:true,review:true,credit:false},
+    {date:'2025-03-12',amount:2,place:'Transfer',transfer:true,review:true,credit:true}
 ]);
+assert.deepEqual(movements.filter(r=>!r.review).map(r=>[r.place,r.amount,!!r.income,r.transfer]),[
+    ['Gelen EFT',1200.01,true,true],['Giden havale',1200.01,false,true],
+    ['Giden transfer',20.25,false,true],['Gelen transfer',0.01,true,true]
+]);
+assert.deepEqual(structuredClone(parser([accountPage,accountNext],account)).rows.map(r=>[r.place,r.amount,!!r.fee]),[
+    ['ATM komisyonu',10.01,true],['Banka komisyonu',0.01,true],['BSMV',0.50,true],['BSMV',1,true],['Market',1234.56,false]
+]);
+const merchantState={};
+const merchantPage=table([cells('Hesap türü : TL Vadesiz Hesap'),channelHeader,debit('POS - BSMV')],merchantState);
+assert.equal(parser([merchantPage],merchantState).rows[0].fee,undefined);
+assert.equal(table([debit('Mevduat İşlemleri - BSMV')],merchantState),'İşlem Tarihi');
 for(const currency of ['USD','EUR','']) rejected(table([
     cells('Hesap türü : '+currency+' Vadesiz Hesap'),channelHeader,debit('Mevduat İşlemleri - BSMV')
 ],{}));
@@ -144,6 +200,10 @@ const cardNext=table([
     cardHeader,
     cells('13/03/2025','Fırın','','25,00 TL')
 ],cardState);
+const cardResult=structuredClone(parser([cardFirst,cardNext],cardState));
+assert.equal(cardResult.account,false);
+assert.equal(cardResult.skippedRows.length,7);
+assert.match(cardResult.skippedRows.find(r=>r.row===5).reason,/Taksit/);
 assert.deepEqual(parse(cardFirst,cardNext).rows,[
     {date:'2025-03-11',place:'Kitapçı',amount:1234.56},
     {date:'2025-03-12',place:'Büfe',amount:.01},

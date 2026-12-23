@@ -4,9 +4,13 @@
 // may recognize additional rows, so the index in the preview is not an identity.
 async function localDocumentRowIds(documentId,rows) {
     const counts=new Map(), encoder=new TextEncoder();
-    return Promise.all(rows.map(async ({date,amount,place})=>{
-        const source=JSON.stringify([documentId,date,Math.round(amount*100),
-            place.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('tr-TR')]);
+    return Promise.all(rows.map(async ({date,amount,place,income,review,credit})=>{
+        const fields=[documentId,date,Math.round(amount*100),
+            place.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('tr-TR')];
+        // Leave the original expense identity unchanged across upgrades.
+        if(income===true) fields.push('income');
+        if(review) fields.push(credit?'review-credit':'review-debit');
+        const source=JSON.stringify(fields);
         const ordinal=(counts.get(source)||0)+1;
         counts.set(source,ordinal);
         const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(source+'#'+ordinal));
@@ -25,37 +29,62 @@ async function localDocumentExpenses(ledger,saved,path,method,body) {
     const prefix='document/'+documentId.toLowerCase()+'/';
     const imported=new Set();
     for(const [key] of saved.requests) {
-        if(!key.startsWith('expenses/'+prefix)) continue;
-        const identity=key.slice(('expenses/'+prefix).length);
+        if(!key.startsWith('expenses/'+prefix) && !key.startsWith('incomes/'+prefix) &&
+            !key.startsWith('internalTransfers/'+prefix)) continue;
+        const identity=key.slice(key.indexOf('/')+1+prefix.length);
         // Older snapshots only have candidate numbers. Edits and deletion make
         // it impossible to reconstruct their original source reliably.
         if(!/^[a-f0-9]{64}$/.test(identity))
-            throw Error('Bu belgeden eski sürümde aktarım yapıldı. Tekrar kaydı önlemek için eksik giderleri elle ekle.');
+            throw Error('Bu belgeden eski sürümde aktarım yapıldı. Tekrar kaydı önlemek için eksik işlemleri elle ekle.');
         imported.add(identity);
     }
+    const sources=new Set();
+    for(const batch of saved.documentBatches || [])
+        for(const entry of batch.entries) if(entry.sourceId) sources.add(entry.sourceId);
+    const internalRows=saved.internalTransfers || [];
     if(reading) return {
         imported:[...imported],
+        sourceIds:[...sources],
         existing:saved.expenses.map(({date,amount,place})=>({date,amount,place}))
+            .concat(saved.incomes.map(({date,amount})=>({date,amount,income:true})))
+            .concat(internalRows.map(({date,amount,income})=>({date,amount,income,internal:true})))
     };
     if(!Array.isArray(body.rows) || !body.rows.length || body.rows.length>500)
         throw Error('1–500 satır seç.');
     const match=({date,amount})=>date+'/'+amount;
-    const seen=new Set(saved.expenses.map(match));
+    const expenses=new Set(saved.expenses.map(match));
+    const incomes=new Set(saved.incomes.map(match));
+    const internalKey=(item,income)=>income+'/'+match(item);
+    const transfers=new Set(internalRows.map(item=>internalKey(item,item.income)));
     const numbers=new Set();
+    const entries=[];
     for(const item of body.rows) {
-        const {row,rowId,date,amount,place,categoryId,paymentMethodId,separatePurchase}=item ?? {};
-        if(!Number.isSafeInteger(row) || row<1 || typeof rowId!=='string' || !/^[a-f0-9]{64}$/.test(rowId))
+        const {row,rowId,date,amount,place,categoryId,paymentMethodId,separatePurchase,income=false,internal=false,sourceId}=item ?? {};
+        if(typeof income!=='boolean' || typeof internal!=='boolean' ||
+            (sourceId!==undefined && (typeof sourceId!=='string' || !/^[a-f0-9]{64}$/.test(sourceId))) ||
+            !Number.isSafeInteger(row) || row<1 || typeof rowId!=='string' || !/^[a-f0-9]{64}$/.test(rowId))
             throw Error('Belge satırı geçersiz.');
         if(imported.has(rowId) || numbers.has(row)) throw Error(row+'. satır zaten aktarıldı veya iki kez seçildi.');
         if(typeof place!=='string' || !place.trim() || place.length>100)
-            throw Error(row+'. satır için 1–100 karakterlik bir harcama yeri gir.');
-        if(seen.has(match(item)) && separatePurchase!==true)
-            throw Error(row+'. satır için aynı tarih ve tutarda gider var. Ayrı bir alışveriş olduğunu doğrula.');
-        await ledger('expenses','POST',{date,amount,place:place.trim(),categoryId,paymentMethodId},prefix+rowId);
+            throw Error(row+'. satır için 1–100 karakterlik bir işlem adı gir.');
+        const seen=internal ? transfers : income ? incomes : expenses;
+        const duplicateKey=internal ? internalKey(item,income) : match(item);
+        if(seen.has(duplicateKey) && separatePurchase!==true)
+            throw Error(row+'. satır için aynı tarih ve tutarda '+(internal?'transfer':income?'gelir':'gider')+' var. Ayrı bir işlem olduğunu doğrula.');
+        if(sources.has(sourceId) && separatePurchase!==true)
+            throw Error(row+'. satır daha önce aktarılmış olabilir. Ayrı bir işlem olduğunu doğrula.');
+        const type=internal?'internalTransfers':income?'incomes':'expenses';
+        const id=internal ? ledger.recordInternal({date,amount,place:place.trim(),income},prefix+rowId)
+            : (await ledger(type,'POST',income
+                ? {date,amount,description:place.trim(),incomeCategoryId:categoryId}
+                : {date,amount,place:place.trim(),categoryId,paymentMethodId},prefix+rowId)).id;
+        entries.push({id,type,rowId,...(sourceId?{sourceId}:{})});
+        if(sourceId) sources.add(sourceId);
         imported.add(rowId);
         numbers.add(row);
-        seen.add(match(item));
+        seen.add(duplicateKey);
     }
+    ledger.recordBatch(documentId.toLowerCase(),entries);
     return {createdCount:body.rows.length};
 }
 

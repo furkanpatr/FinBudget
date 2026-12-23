@@ -46,7 +46,7 @@ async function testStatementLayouts(read) {
         ['04/03/2020','ATM','Mevduat Islemleri - BSMV','-0.01','1,234.56'],
         ['05/03/2020','ATM','Para cekme','-1,000.00','234.56'],
         ['06/03/2020','M','POS - Market','-200.05','34.51']
-    ])),[{date:'2020-03-04',place:'BSMV',amount:0.01},
+    ])),[{date:'2020-03-04',place:'BSMV',amount:0.01,fee:true},
         {date:'2020-03-06',place:'Market',amount:200.05}],'channel account, debit vs balance');
     assert.deepEqual(await read(statementPdf([
         ['Islem Tarihi','Aciklama','Tutar (TL)','Kalan Borc (TL)/Taksit','ParafPara (TL)'],
@@ -201,19 +201,117 @@ export async function testDeviceDocuments(run,wait,opened) {
     await wait("$('editor').open && !$('save').disabled");
     await run("$('cancel').click()");
     await wait("!$('editor').open");
-    const preview=async()=>{
+    const preview=async(source=file,count=2)=>{
         await run(`{
             $('importFile').click();
             const dt=new DataTransfer();
-            dt.items.add(new File([${JSON.stringify(file)}],'example.pdf',{type:'application/pdf'}));
+            dt.items.add(new File([${JSON.stringify(source)}],'example.pdf',{type:'application/pdf'}));
             workspace.querySelector('input[type=file]').files=dt.files;
             workspace.querySelector('.primary').click();
         }`);
         await wait("!session.busy");
         assert.equal(await run("$('flowError').textContent"),'');
-        assert.equal(await run("workspace.querySelectorAll('article').length"),2);
-        assert.equal(await run("workspace.querySelector('.primary').disabled"),true);
+        assert.equal(await run("workspace.querySelectorAll('article').length"),count);
+        if(count) assert.equal(await run("workspace.querySelector('.primary').disabled"),true);
     };
+    const header=[
+        ['Hesap turu : TL Vadesiz Hesap','','','',''],
+        ['Islem Tarihi','Kanal*','Islem Aciklamasi','Tutar','Bakiye']
+    ];
+    const cash=['02/03/2020','ATM','Para cekme','-100.00','200.00'];
+    await preview(statementPdf([...header,cash]),0);
+    assert.match(await run("workspace.querySelector('.skippedRows li').textContent"),/Sayfa 1 · Satır .*çek/i);
+    await run("$('flowClose').click()");
+    const own=['02/03/2020','M','Transfer Islemleri - Alici: EFT','-95.12','104.88'];
+    await preview(statementPdf([...header,cash,own,
+        ['02/03/2020','M','Transfer Islemleri - Komisyon Tahsilati','-1.02','103.86'],
+        ['02/03/2020','M','Mevduat Islemleri - BSMV','-0.06','103.80']
+    ]),3);
+    assert.deepEqual(await run(`(()=>{
+        const type=workspace.querySelector('[data-group=out] article select');
+        type.value='internal';type.dispatchEvent(new Event('change'));
+        workspace.querySelector('input[type=checkbox]').click();
+        const fees=[...workspace.querySelectorAll('[data-group=fee] article')];
+        const defaults=fees.map(c=>[...c.querySelectorAll('select')].slice(0,2).map(s=>s.selectedOptions[0].text));
+        const bar=workspace.querySelector('.confirmBar').textContent;
+        workspace.querySelector('[data-group=fee]>input').click();
+        return [defaults,bar.includes('Gider '+money(1.08)),bar.includes('1 iç transfer'),workspace.querySelectorAll('.skippedRows li').length];
+    })()`),[[['Banka masrafları','Banka Transferi'],['Vergi ve harç','Banka Transferi']],true,true,1]);
+    await run("workspace.querySelector('.primary').click()");
+    await wait("!flow.open || !session.busy");
+    assert.equal(await run("$('flowError').textContent"),'');
+    await opened();
+    assert.equal(await run("api('internal-transfers','GET',null,new AbortController().signal).then(a=>a.some(t=>t.amount===95.12 && !t.income))"),true);
+    await preview(statementPdf([...header,own]),1);
+    await run("workspace.querySelector('input[type=checkbox]').click()");
+    assert.equal(await run("!!workspace.querySelector('article input:invalid') && workspace.textContent.includes('eşleşen bir kayıt')"),true);
+    await run("$('flowClose').click()");
+    const transfers=statementPdf([
+        ['Hesap turu : TL Vadesiz Hesap','','','',''],
+        ['Islem Tarihi','Kanal*','Islem Aciklamasi','Tutar','Bakiye'],
+        ['03/03/2020','M','Mevduat Islemleri - BSMV','-0.01','91.00'],
+        ['03/03/2020','M','Transfer Islemleri - Gonderen: EFT','100.01','191.01'],
+        ['03/03/2020','M','Transfer Islemleri - Alici: Havale','-100.01','91.00'],
+        ['04/03/2020','M','Transfer Islemleri - Alici: EFT','25.10','116.10']
+    ]);
+    await preview(transfers,4);
+    assert.deepEqual(await run(`(()=>{
+        const group=id=>workspace.querySelector('[data-group="'+id+'"]');
+        const card=group('review').querySelector('article');
+        const box=card.querySelector('input');
+        const type=card.querySelector('select');
+        const change=value=>{type.value=value;type.dispatchEvent(new Event('change'))};
+        const totals=['income','out','fee','review'].map((id,i)=>
+            group(id).querySelector('summary span').textContent===money([100.01,100.01,0.01,25.10][i]));
+        const blocked=box.disabled;
+        change('income');
+        group('income').querySelector('input').click();
+        const added=box.checked && group('income').querySelector('summary span').textContent.includes(money(125.11));
+        change('out');
+        const moved=group('out').contains(card) && box.checked && card.querySelectorAll('select')[1].selectedOptions[0].text==='Banka Transferi';
+        change('skip');
+        const excluded=!box.checked && box.disabled;
+        change('review');
+        workspace.querySelector('input[type=checkbox]').click();
+        if(workspace.querySelector('input[type=checkbox]').checked) workspace.querySelector('input[type=checkbox]').click();
+        return [totals,blocked,added,moved,excluded,flow.scrollWidth<=flow.clientWidth+1];
+    })()`),[[true,true,true,true],true,true,true,true,true]);
+    assert.deepEqual(await run(`(()=>{
+        const bulk=workspace.querySelector('input[type=checkbox]');
+        const cards=[...workspace.querySelectorAll('article')];
+        const boxes=cards.map(c=>c.querySelector('input'));
+        bulk.click();
+        const initial=boxes.map(b=>b.checked);
+        bulk.click();
+        const cleared=boxes.every(b=>!b.checked);
+        bulk.click();boxes[2].click();
+        return [initial,cleared,bulk.indeterminate,cards[0].querySelectorAll('select').length,
+            cards[1].querySelectorAll('select')[1].selectedOptions[0].text,
+            workspace.querySelector('.confirmBar').textContent.includes('Gelir '+money(100.01)+' · Gider '+money(100.01))];
+    })()`),[[true,true,true,false],true,true,2,'Banka Transferi',true]);
+    await run("workspace.querySelector('.primary').click()");
+    await wait("!flow.open || !session.busy");
+    assert.equal(await run("$('flowError').textContent"),'');
+    await opened();
+    await preview(transfers,4);
+    assert.deepEqual(await run("[...workspace.querySelectorAll('article')].map(c=>c.querySelector('input').disabled)"),[false,true,true,true]);
+    await run("workspace.querySelector('input[type=checkbox]').click()");
+    assert.deepEqual(await run("[...workspace.querySelectorAll('article')].map(c=>c.querySelector('input').checked)"),[true,false,false,false]);
+    await run(`{
+        workspace.querySelector('input[type=checkbox]').click();
+        const type=workspace.querySelector('[data-group=review] article select');
+        type.value='income';
+        type.dispatchEvent(new Event('change'));
+        workspace.querySelector('[data-group=income] article input').click();
+        workspace.querySelector('.primary').click();
+    }`);
+    await wait("!flow.open || !session.busy");
+    assert.equal(await run("$('flowError').textContent"),'');
+    await opened();
+    await preview(transfers,4);
+    assert.equal(await run("workspace.querySelectorAll('[data-group=done] article').length"),3);
+    assert.equal(await run("workspace.querySelector('[data-group=review]').hidden"),true);
+    await run("$('flowClose').click()");
     await preview();
     assert.deepEqual((await history()).imported,[]);
     assert.deepEqual(await run(`(()=>{

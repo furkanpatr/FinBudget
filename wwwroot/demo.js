@@ -5,7 +5,11 @@ function createDemo(firstMonth, saved) {
     const demo = saved===undefined;
     const fields = ['accounts','cards','incomes','expenses','budgets','recurring','pending','paid',
         'events','history','savingsGoals','generated','requests'];
-    if (saved!=null && (saved.version!==1 || fields.some(k=>!Array.isArray(saved[k]))))
+    // Older builds reject v2 instead of silently dropping transfers and undo metadata.
+    const batchFormat=saved?.version===2;
+    if (saved!=null && ((!batchFormat && saved.version!==1) || fields.some(k=>!Array.isArray(saved[k])) ||
+        (batchFormat ? !Array.isArray(saved.documentBatches) || !Array.isArray(saved.internalTransfers)
+            : saved.documentBatches!==undefined || saved.internalTransfers!==undefined)))
         throw Error('Kasa biçimi geçersiz.');
     const state = saved==null ? {} : structuredClone(saved);
     const names = (...labels)=>labels.map((name,index)=>({id:index+1,name}));
@@ -36,6 +40,10 @@ function createDemo(firstMonth, saved) {
     const savingsGoals=new Map(state.savingsGoals);
     const generated=new Set(state.generated);
     const requests=new Map(state.requests);
+    const {internalTransfers=[],documentBatches=[]}=state;
+    const importedEntries=new Map();
+    const documentLists={expenses,incomes,internalTransfers};
+    const importKey=(batch,entry)=>entry.type+'/document/'+batch.documentId+'/'+entry.rowId;
     let sequence = saved==null ? 10 : state.sequence;
     if (demo) {
         accounts.push(...names('Maaş hesabı'));
@@ -148,6 +156,11 @@ function createDemo(firstMonth, saved) {
             return;
         }
         checkAmount(item.amount);
+        if(list===internalTransfers) {
+            check(validDate(item.date) && typeof item.income==='boolean' &&
+                typeof item.place==='string' && item.place.trim() && item.place.length<=100);
+            return;
+        }
         if (list===incomes) check(includesId(incomeCategories,item.incomeCategoryId));
         else check(includesId(expenseCategories,item.categoryId));
         if (list===budgets) return check(validPeriod(item.period));
@@ -176,7 +189,8 @@ function createDemo(firstMonth, saved) {
     if (saved!=null) {
         check(Number.isSafeInteger(sequence) && sequence>0 && sequence<Number.MAX_SAFE_INTEGER);
         const allIds=new Set();
-        for (const list of [incomes,expenses,accounts,cards,budgets,recurring,pending,paid]) {
+        check(Array.isArray(internalTransfers) && Array.isArray(documentBatches));
+        for (const list of [incomes,expenses,accounts,cards,budgets,recurring,pending,paid,internalTransfers]) {
             for (const item of list) {
                 check(Number.isSafeInteger(item.id) && item.id>0 && item.id<sequence && !allIds.has(item.id));
                 allIds.add(item.id);
@@ -208,6 +222,23 @@ function createDemo(firstMonth, saved) {
             (h.action==='paid' || validDate(h.newPlannedDate)));
         for (const key of generated) check(typeof key==='string' && /^\d+\//.test(key) && validDate(key.split('/')[1]));
         for (const [key,id] of requests) check(typeof key==='string' && Number.isSafeInteger(id) && id>0 && id<sequence);
+        const digest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+        const batchIds=new Set();
+        for(const batch of documentBatches) {
+            check(validDate(batch.date) && digest(batch.documentId) && Array.isArray(batch.entries) &&
+                batch.entries.length>0 && batch.entries.length<=500 && Number.isSafeInteger(batch.id) &&
+                batch.id>0 && batch.id<sequence && !batchIds.has(batch.id));
+            batchIds.add(batch.id);
+            for(const entry of batch.entries) {
+                check(Object.hasOwn(documentLists,entry.type) && digest(entry.rowId) &&
+                    (entry.sourceId===undefined || digest(entry.sourceId)) &&
+                    (entry.edited===undefined || entry.edited===true) &&
+                    requests.get(importKey(batch,entry))===entry.id && Number.isSafeInteger(entry.id) &&
+                    !importedEntries.has(entry.id));
+                importedEntries.set(entry.id,entry);
+            }
+        }
+        for(const row of internalTransfers) check(importedEntries.get(row.id)?.type==='internalTransfers');
     }
     function changePayment(id,operation,body,eventId) {
         const plan = pending.find(p=>p.id===id);
@@ -262,6 +293,38 @@ function createDemo(firstMonth, saved) {
     function handle(path,method,body,requestKey) {
         const [route,query] = path.split('?');
         const params = new URLSearchParams(query);
+        if(!demo && route==='internal-transfers' && method==='GET') return internalTransfers;
+        if(!demo && (route==='document-batches' || route.startsWith('document-batches/'))) {
+            const live=new Map([...expenses,...incomes,...internalTransfers].map(item=>[item.id,item]));
+            const protectedEntry=entry=>entry.edited || !live.has(entry.id) || live.get(entry.id).futurePaymentId!=null;
+            if(route==='document-batches' && method==='GET') return documentBatches.map(batch=>{
+                const countOf=type=>batch.entries.filter(e=>e.type===type).length;
+                return {id:batch.id,date:batch.date,count:batch.entries.length,
+                    protectedCount:batch.entries.filter(protectedEntry).length,internalCount:countOf('internalTransfers'),
+                    incomeCount:countOf('incomes'),expenseCount:countOf('expenses')};
+            });
+            const batch=documentBatches.find(item=>route==='document-batches/'+item.id);
+            if(method==='GET' && batch) return batch.entries.map(entry=>{
+                const item=live.get(entry.id);
+                return {type:entry.type,protected:!!protectedEntry(entry),date:item?.date,
+                    amount:item?.amount,label:item?.place || item?.description};
+            });
+            check(method==='DELETE' && batch,'Aktarım bulunamadı.');
+            const keep=batch.entries.filter(protectedEntry);
+            const count=batch.entries.length;
+            for(const entry of batch.entries) {
+                if(protectedEntry(entry)) continue;
+                const list=documentLists[entry.type];
+                const index=list.findIndex(item=>item.id===entry.id);
+                check(index>=0 && requests.get(importKey(batch,entry))===entry.id);
+                list.splice(index,1);
+                requests.delete(importKey(batch,entry));
+                importedEntries.delete(entry.id);
+            }
+            if(keep.length) batch.entries=keep;
+            else documentBatches.splice(documentBatches.indexOf(batch),1);
+            return {removedCount:count-keep.length,protectedCount:keep.length};
+        }
         if (demo && route==='account/export' && method==='POST') return structuredClone({
             version:1, demo:true, exportedAt:new Date().toISOString(), currency:'TRY',
             savingsGoals:Array.from(savingsGoals,([period,amount])=>({period,amount})),accounts,cards,incomes,expenses,budgets,recurring,payments:pending,history:events,
@@ -362,13 +425,32 @@ function createDemo(firstMonth, saved) {
             sequence++;
             if (attempt) requests.set(attempt,item.id);
         }
-        else list[index] = item;
+        else {
+            list[index] = item;
+            const imported=importedEntries.get(item.id);
+            if(imported) imported.edited=true;
+        }
         return item;
     }
     if (demo) return handle;
     const local=async (path,method='GET',body,requestKey)=>structuredClone(handle(path,method,body,requestKey));
-    local.snapshot=()=>structuredClone({version:1,sequence,accounts,cards,incomes,expenses,budgets,recurring,
-        pending,paid,events,history,savingsGoals:[...savingsGoals],generated:[...generated],requests:[...requests]});
+    local.recordInternal=(body,requestKey)=>{
+        const row={...body,id:sequence};
+        checkItem(internalTransfers,row);
+        internalTransfers.push(row);
+        requests.set('internalTransfers/'+requestKey,sequence++);
+        return row.id;
+    };
+    local.recordBatch=(documentId,entries)=>{
+        documentBatches.unshift({id:entries[0].id,date:today,documentId,entries});
+        for(const entry of entries) importedEntries.set(entry.id,entry);
+    };
+    local.snapshot=()=>{
+        const extended=batchFormat || documentBatches.length>0;
+        return structuredClone({version:extended?2:1,sequence,accounts,cards,incomes,expenses,budgets,recurring,
+            pending,paid,events,history,savingsGoals:[...savingsGoals],generated:[...generated],requests:[...requests],
+            ...(extended?{internalTransfers,documentBatches}:{})});
+    };
     return local;
 }
 

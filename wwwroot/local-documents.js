@@ -1,5 +1,38 @@
 'use strict';
 
+// Match overlapping exports independently of file bytes, page order and user edits.
+// The digest is a similarity signal, not proof that two payments are identical.
+async function statementSourceIds(rows) {
+    const encoder=new TextEncoder();
+    return Promise.all(rows.map(async r=>{
+        const label=localBankLabel(r.place.normalize('NFKC')).replace(/[^\p{L}\p{N}]/gu,'');
+        const source=[r.date,Math.round(r.amount*100),!!(r.income || r.credit),label];
+        const hash=await crypto.subtle.digest('SHA-256',encoder.encode(JSON.stringify(source)));
+        return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    }));
+}
+
+function skippedStatementRows(rows) {
+    if(!rows?.length) return [];
+    const details=element('details');
+    details.className='skippedRows';
+    details.append(element('summary','Atlanan satırlar ('+rows.length+')'));
+    const entries=element('ol');
+    let shown=0;
+    const more=action('Devamını göster',show);
+    function show() {
+        for(const item of rows.slice(shown,shown+30)) {
+            const location=[item.page && 'Sayfa '+item.page,item.row && 'Satır '+item.row,item.date].filter(Boolean);
+            entries.append(element('li',[...location,item.reason].join(' · ')));
+            shown++;
+        }
+        more.hidden=shown>=rows.length;
+    }
+    show();
+    details.append(entries,more);
+    return [details];
+}
+
 function localDocumentScreen() {
     const file=control('file','',{accept:'.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg'});
     const read=action('Önizle',()=>{
@@ -9,7 +42,8 @@ function localDocumentScreen() {
             const signal=session.controller.signal;
             const cancel=action('Vazgeç',closeFlow);
             $('flowInfo').append(' ',cancel);
-            const {documentId,rows,warnings,isStatement,pdf,unrecognized}=await readLocalDocument(item,signal);
+            const result=await readLocalDocument(item,signal);
+            const {documentId,rows,warnings,isStatement,pdf,unrecognized,skippedRows}=result;
             signal.throwIfAborted();
             if(!pdf && !rows.length) {
                 const data=session.data;
@@ -21,15 +55,21 @@ function localDocumentScreen() {
                         action('Gideri elle gir',()=>{closeFlow();openEntry(true,data);})));
                 return;
             }
+            if(!rows.length && skippedRows?.length) {
+                page(element('b','Aktarılabilecek işlem bulunamadı.'),...skippedStatementRows(skippedRows),
+                    action('Başka belge seç',localDocumentScreen));
+                return;
+            }
             if(!rows.length) throw Error(warnings.join(' '));
-            const [history,rowIds]=await Promise.all([
-                api('document-expenses/'+documentId),localDocumentRowIds(documentId,rows)
+            const [history,rowIds,sourceIds]=await Promise.all([
+                api('document-expenses/'+documentId),localDocumentRowIds(documentId,rows),
+                isStatement ? statementSourceIds(rows) : []
             ]);
             signal.throwIfAborted();
-            reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement,pdf);
+            reviewLocalDocument(result,history,rowIds,sourceIds);
         });
     },true);
-    page(element('p','Banka ekstresi, fiş veya fatura seç. Belgen cihazında okunur. Yalnızca onayladığın giderler kaydedilir.'),
+    page(element('p','Hesap hareketleri, banka ekstresi, fiş veya fatura seç. Belgen cihazında okunur. Yalnızca onayladığın işlemler kaydedilir.'),
         field('PDF, JPG veya PNG · En fazla 8 MB',file),
         element('p','En fazla 20 sayfa, taranmış belgelerde 3 sayfa. Fotoğrafta tarih ve toplam net görünsün.'),
         actions(read));
@@ -139,12 +179,7 @@ async function readLocalDocument(file,signal) {
     try {
         timeout=setTimeout(()=>rejectRead(Error('Okuma süresi doldu. Daha küçük bir belge seç.')),90000);
         await Promise.race([extract(),stop]);
-        const result=parseLocalDocument(pages);
-        if(table.channelTable && table.tlAccount && (result.rows.length || result.unrecognized)) {
-            result.warnings=[result.rows.length
-                ? 'Hesap hareketleri okundu. Para çekme, transfer, gelen para ve belirsiz satırlar atlandı. Ödeme yöntemini kontrol et.'
-                : 'Bu hesapta tanınan bir alışveriş veya banka masrafı bulunamadı. Para çekme ve transferler gider sayılmaz.'];
-        }
+        const result=parseLocalDocument(pages,table);
         return {documentId,pdf,...result};
     } catch(error) {
         if(/^(Parolalı|En fazla|Belge çok|Okuma süresi|Belge okuma)/.test(error.message)) throw error;
@@ -186,129 +221,265 @@ function enhanceReceipt(ctx,w,h) {
     ctx.putImageData(frame,0,0);
 }
 
-function reviewLocalDocument(documentId,rows,warnings,history,rowIds,isStatement,pdf) {
+function reviewLocalDocument(result,history,rowIds,sourceIds) {
+    const {documentId,rows,warnings,isStatement,pdf,skippedRows}=result;
     const list=block(),summary=element('b');
     const save=action('Seçilenleri kaydet',submit,true);
     const data=session.data;
     const models=[];
+    const account=result.account || rows.some(r=>r.transfer);
+    const bank=data.paymentMethods.find(m=>m.name==='Banka Transferi');
+    const cardMethod=data.paymentMethods.find(m=>m.name==='Kredi Kartı');
     const other=data.expenseCategories.find(c=>c.name==='Diğer');
-    const suggestedCategory=place=>{
+    const incomeOther=data.incomeCategories.find(c=>c.name==='Diğer');
+    const suggestedCategory=(place,kind)=>{
         if(!isStatement) return other.id;
+        if(kind==='fee') {
+            const tax=/\b(?:BSMV|KKDF|VERGI\w*|HARC)\b/.test(localBankLabel(place));
+            return data.expenseCategories.find(c=>c.name===(tax?'Vergi ve harç':'Banka masrafları'))?.id ?? other.id;
+        }
         const name=localMerchantCategory(place);
         return data.expenseCategories.find(c=>c.name===name)?.id ?? other.id;
     };
-    const method=choice(data.paymentMethods,pdf ? data.paymentMethods.find(m=>m.name==='Kredi Kartı')?.id : null,'Yöntem seç');
+    const method=choice(data.paymentMethods,account ? bank?.id : pdf ? cardMethod?.id : null,'Yöntem seç');
+    const methodField=field(account?'Transfer dışı giderlerin ödeme yöntemi':'Tüm giderler için ödeme yöntemi',method);
     const all=control('checkbox','',{required:false});
     const toggle=field('',all);
     toggle.className='pick';
-    toggle.append(element('span','Hepsini seç'));
-    all.onchange=()=>{
+    toggle.append(element('span','Tümünü seç'));
+    function selectRows(checked,group) {
         for(const m of models) {
-            if(m.box.checked===all.checked) continue;
-            m.box.checked=all.checked;
+            if(m.box.disabled || (group && m.kind!==group) || m.box.checked===checked) continue;
+            m.box.checked=checked;
             m.showFields();
         }
         update();
-    };
+    }
+    all.onchange=()=>selectRows(all.checked);
     method.onchange=()=>{
-        for(const m of models) if(m.method) m.method.value=method.value;
+        for(const m of models) if(m.method && !m.bankPayment) m.method.value=method.value;
     };
-    const key=(date,amount)=>date+'|'+Math.round(amount*100);
-    const existing=new Set(history.existing.map(e=>key(e.date,e.amount)));
+    const key=(date,amount,m)=>(m.internal?'own':'')+(m.income?'in':'out')+'|'+date+'|'+Math.round(amount*100);
+    const existing=new Set(history.existing.map(e=>key(e.date,e.amount,e)));
+    const priorSources=new Set(history.sourceIds);
+    const types=[
+        {id:'income',name:'Gelen para'},{id:'out',name:'Giden para'},
+        {id:'fee',name:'Banka masrafları'},{id:'internal',name:'Kendi hesaplarım'},
+        {id:'review',name:'İncelenmesi gereken'},
+        {id:'skip',name:'Hariç tutulanlar'},{id:'done',name:'Daha önce aktarılanlar'}
+    ];
+    const groups=new Map();
+    if(isStatement) for(const {id,name} of types) {
+        const box=control('checkbox','',{required:false});
+        box.setAttribute('aria-label',name+' grubunun tümünü seç');
+        box.onchange=()=>selectRows(box.checked,id);
+        const heading=element('b'),total=element('span');
+        const disclosure=element('summary');
+        disclosure.append(heading,total);
+        const details=element('details');
+        details.open=id==='review' || (!account && id==='out');
+        details.append(disclosure);
+        const section=block(box,details);
+        section.className='statementGroup';
+        section.dataset.group=id;
+        list.append(section);
+        groups.set(id,{section,details,box,heading,total,name});
+    }
+    function syncBox(box,count,size) {
+        box.checked=count>0 && count===size;
+        box.indeterminate=count>0 && count<size;
+        box.disabled=!size;
+    }
     function update() {
         const seen=new Set(existing);
-        let count=0,cents=0;
+        const seenSources=new Set(priorSources);
+        let count=0,cents=0,received=0,available=0,bulkExpenses=0,internal=0;
+        for(const g of groups.values()) {
+            g.size=g.selected=g.sum=g.available=0;
+            g.invalid=false;
+        }
         for(const m of models) {
+            const g=groups.get(m.kind);
+            const value=m.amount?Number(m.amount.value.replace(',','.')):m.original.amount;
+            const validAmount=!m.amount || (m.amount.validity.valid && value>0);
+            if(g) {
+                g.size++;
+                if(validAmount) g.sum+=Math.round(value*100);
+                else g.invalid=true;
+            }
+            if(m.box.disabled) continue;
+            available++;
+            if(g) g.available++;
+            if(!m.bankPayment && !m.income && !m.internal) bulkExpenses++;
             if(!m.box.checked) continue;
-            const value=Number(m.amount.value.replace(',','.'));
-            const id=key(m.date.value,value);
-            m.warning.hidden=!seen.has(id);
+            if(g) g.selected++;
+            const id=key(m.date.value,value,m);
+            const sameSource=m.sourceId && seenSources.has(m.sourceId);
+            m.warning.hidden=!sameSource && !seen.has(id);
+            m.reason.textContent=sameSource?'Ekstredeki özgün işlemle eşleşen bir kayıt var. Ayrı bir işlem olduğunu onaylıyorum.'
+                :'Aynı tarih ve tutarda '+(m.internal?'transfer':m.income?'gelir':'gider')+' var. Bu ayrı bir işlem.';
             m.repeat.disabled=m.warning.hidden;
             if(m.last!==id || m.warning.hidden) m.repeat.checked=false;
             m.last=id;
             seen.add(id);
+            if(m.sourceId) seenSources.add(m.sourceId);
             count++;
-            if(m.amount.validity.valid) cents+=Math.round(value*100);
+            if(m.internal) {internal++;continue;}
+            if(validAmount) {
+                if(m.income) received+=Math.round(value*100);
+                else cents+=Math.round(value*100);
+            }
         }
-        summary.textContent=count+' gider · '+money(cents/100);
-        all.checked=count>0 && count===models.length;
-        all.indeterminate=count>0 && count<models.length;
-        all.disabled=!models.length;
+        for(const g of groups.values()) {
+            g.section.hidden=!g.size;
+            g.box.hidden=!g.available;
+            syncBox(g.box,g.selected,g.available);
+            g.heading.textContent=g.name+' · '+g.size;
+            g.total.textContent=(g.invalid?'Tutarı kontrol et':money(g.sum/100))+
+                (g.selected?' · '+g.selected+' seçili':'');
+        }
+        methodField.hidden=bulkExpenses<2;
+        summary.textContent=isStatement
+            ? count+' işlem · Gelir '+money(received/100)+' · Gider '+money(cents/100)+(internal?' · '+internal+' iç transfer':'')
+            : count+' gider · '+money(cents/100);
+        syncBox(all,count,available);
         save.disabled=!count;
     }
-    rows.forEach(({date,amount,place},index)=>{
+    rows.forEach((original,index)=>{
+        const {date,amount,place,transfer,review,credit,fee}=original;
         const row=index+1,rowId=rowIds[index],done=history.imported.includes(rowId);
-        const box=control('checkbox','',{required:false,disabled:done});
+        const namedFee=isStatement && !account && /^(?:(?:KART|BANKA|ATM|EFT|HAVALE|FAST) (?:UCRETI|KOMISYONU|AIDATI)|BSMV|KKDF|BANKA MASRAFI|KOMISYON)$/.test(localBankLabel(place));
+        const kind=done?'done':review?'review':fee || namedFee?'fee':original.income?'income':'out';
+        const box=control('checkbox','',{required:false,disabled:done || review===true});
         const title=field('',box);
         title.className='pick';
         const caption=element('span',place),price=element('b',money(amount));
         title.append(caption,price);
         const card=element('article');
-        const match=existing.has(key(date,amount));
-        const detail=element('p',displayDate(date)+(done?' · Daha önce aktarıldı':match?' · Benzer gider var':''));
+        const detail=element('p');
         card.append(title,detail);
-        list.append(card);
-        if(done) return;
-        const m={box,row,rowId};
+        const m={box,row,rowId,kind,original,income:kind==='income',bankPayment:!!transfer,sourceId:sourceIds[index]};
         models.push(m);
+        (groups.get(kind)?.details || list).append(card);
+        if(done) {
+            detail.textContent=displayDate(date)+' · Daha önce aktarıldı';
+            return;
+        }
+        const defaultPlace=()=>transfer && !review && m.income!==!!original.income
+            ? place.replace(/^(Gelen|Giden)/,m.income?'Gelen':'Giden') : place;
+        function refresh() {
+            const value=m.amount?Number(m.amount.value.replace(',','.')):amount;
+            const day=m.date?.value ?? date;
+            const similar=!box.disabled && existing.has(key(day,value,m));
+            caption.textContent=m.place ? m.place.value.trim() || m.category?.selectedOptions[0]?.text || defaultPlace() : defaultPlace();
+            price.textContent=!m.amount || (m.amount.validity.valid && value>0) ? money(value) : 'Tutarı kontrol et';
+            detail.textContent=(m.date && !m.date.validity.valid?'Tarihi kontrol et':displayDate(day))+
+                (priorSources.has(m.sourceId)?' · Başka aktarımda eşleşme var':
+                    similar?(m.internal?' · Benzer transfer var':m.income?' · Benzer gelir var':' · Benzer gider var'):'');
+        }
+        refresh();
+        if(review) card.append(element('p',credit
+            ? 'Tutar pozitif, açıklamada alıcı yazıyor. İşlem türünü doğrula.'
+            : 'Tutar negatif, açıklamada gönderen yazıyor. İşlem türünü doğrula.'));
+        function buildOptions() {
+            m.repeat=control('checkbox');
+            m.reason=element('span');
+            m.warning.replaceChildren(m.repeat,m.reason);
+            m.method=null;
+            if(m.internal) {
+                m.category=null;
+                m.options.replaceChildren(element('p','Bu transfer gelir ve gider toplamlarını değiştirmez.'));
+                return;
+            }
+            m.category=m.income ? choice(data.incomeCategories,incomeOther.id)
+                : choice(data.expenseCategories,suggestedCategory(m.place.value,m.kind));
+            m.category.required=false;
+            m.category.onchange=()=>{m.manual=true;};
+            m.manual=false;
+            m.options.replaceChildren(field('Kategori (isteğe bağlı)',m.category));
+            if(!m.income) {
+                m.method=choice(data.paymentMethods,m.bankPayment?bank?.id:method.value,'Yöntem seç');
+                m.options.append(field('Ödeme yöntemi',m.method));
+            }
+        }
         m.showFields=()=>{
             if(!m.fields) {
-                m.place=control('text',place,{maxLength:100,required:false,placeholder:'Boşsa kategori adı kullanılır'});
+                m.place=control('text',defaultPlace(),{maxLength:100,required:false,placeholder:'Boşsa kategori adı kullanılır'});
                 m.amount=amountField(amount);
                 m.date=dateField(date);
-                m.category=choice(data.expenseCategories,suggestedCategory(place));
-                m.category.required=false;
-                let manual=false;
-                m.category.onchange=()=>{manual=true;};
                 m.place.oninput=()=>{
-                    if(!manual && m.place.value.trim()) m.category.value=suggestedCategory(m.place.value);
+                    if(!m.income && !m.internal && !m.manual && m.place.value.trim()) m.category.value=suggestedCategory(m.place.value,m.kind);
                 };
-                m.method=choice(data.paymentMethods,method.value,'Yöntem seç');
-                m.repeat=control('checkbox');
-                m.warning=field('',m.repeat);
+                m.warning=element('label');
                 m.warning.className='pick';
-                m.warning.append('Aynı tarih ve tutarda gider var. Bu ayrı bir alışveriş.');
-                const grid=block(field('Tutar (₺)',m.amount),field('Tarih',m.date),
-                    field('Kategori (isteğe bağlı)',m.category),field('Ödeme yöntemi',m.method));
-                grid.className='formGrid';
-                m.fields=block(field('Harcama yeri',m.place),grid,m.warning);
-                m.fields.oninput=()=>{
-                    const value=Number(m.amount.value.replace(',','.'));
-                    const similar=existing.has(key(m.date.value,value));
-                    caption.textContent=m.place.value.trim() || (m.category.value?m.category.selectedOptions[0].text:other.name);
-                    price.textContent=m.amount.validity.valid && value>0 ? money(value) : 'Tutarı kontrol et';
-                    detail.textContent=m.date.validity.valid
-                        ? displayDate(m.date.value)+(similar?' · Benzer gider var':'') : 'Tarihi kontrol et';
-                    update();
-                };
-                card.append(m.fields);
+                const grid=block(field('Tutar (₺)',m.amount),field('Tarih',m.date));
+                m.options=block();
+                grid.className=m.options.className='formGrid';
+                buildOptions();
+                m.fields=block(field(isStatement?'Açıklama':'Harcama yeri',m.place),grid,m.options,m.warning);
+                m.fields.oninput=()=>{refresh();update();};
+                card.insertBefore(m.fields,m.typeField || null);
             }
             m.fields.hidden=!box.checked;
             m.repeat.checked=false;
         };
-        box.onchange=()=>{
-            m.showFields();
+        box.onchange=()=>{m.showFields();update();};
+        if(!isStatement) return;
+        const options=types.filter(t=>t.id!=='done' && (review || t.id!=='review'))
+            .map(t=>({id:t.id,name:({income:'Gelir',out:'Gider',fee:'Banka masrafı',internal:'Kendi hesaplarım',review:'Tür seç',skip:'Hariç tut'})[t.id]}));
+        const type=choice(options,kind);
+        m.typeField=field('İşlem türü',type);
+        card.append(m.typeField);
+        type.onchange=()=>{
+            const oldPlace=defaultPlace();
+            m.kind=type.value;
+            box.disabled=m.kind==='review' || m.kind==='skip';
+            if(box.disabled) box.checked=false;
+            else {
+                m.internal=m.kind==='internal';
+                m.income=m.internal ? !!(original.income || credit) : m.kind==='income';
+                if(m.fields) {
+                    if(m.place.value===oldPlace) m.place.value=defaultPlace();
+                    buildOptions();
+                }
+            }
+            if(m.fields) m.fields.hidden=!box.checked;
+            const target=groups.get(m.kind).details;
+            target.open=true;
+            target.append(card);
+            refresh();
             update();
+            type.focus({preventScroll:true});
+            card.scrollIntoView({block:'nearest'});
         };
     });
     function submit() {
         const chosen=[];
-        for(const m of models.filter(m=>m.box.checked)) {
+        for(const m of models.filter(m=>!m.box.disabled && m.box.checked)) {
+            if(isStatement && m.fields.querySelector(':invalid')) groups.get(m.kind).details.open=true;
             if(!valid(m.fields)) return;
-            chosen.push({row:m.row,rowId:m.rowId,place:m.place.value.trim() || (m.category.value?m.category.selectedOptions[0].text:other.name),date:m.date.value,amount:amountOf(m.amount),
-                categoryId:Number(m.category.value || other.id),paymentMethodId:Number(m.method.value),separatePurchase:m.repeat.checked});
+            const item={row:m.row,rowId:m.rowId,sourceId:m.sourceId,date:m.date.value,amount:amountOf(m.amount),
+                place:m.place.value.trim() || m.category?.selectedOptions[0]?.text || 'Kendi hesaplarım',
+                separatePurchase:m.repeat.checked};
+            if(m.income) item.income=true;
+            if(m.internal) item.internal=true;
+            else {
+                item.categoryId=Number(m.category.value || (m.income?incomeOther:other).id);
+                if(!m.income) item.paymentMethodId=Number(m.method.value);
+            }
+            chosen.push(item);
         }
-        if(chosen.length) runFlow('Giderler kaydediliyor…',async()=>{
+        if(chosen.length) runFlow('İşlemler kaydediliyor…',async()=>{
             const result=await api('document-expenses','POST',{documentId,rows:chosen});
-            completed(result.createdCount+' gider kaydedildi.',chosen[0].date);
+            completed(result.createdCount+' işlem kaydedildi.',chosen[0].date);
         });
     }
     const bar=actions(summary,save);
     bar.classList.add('confirmBar');
-    page(actions(element('b',rows.length+' gider adayı'),action('Başka belge seç',localDocumentScreen)),
-        element('p','Yalnızca TL harcamalarını seç. Tarih, iş yeri ve tutarı belgenle karşılaştırıp düzeltebilirsin.'),
-        ...warnings.map(w=>element('p',w)),
-        ...(models.length>1?[field('Tüm giderler için ödeme yöntemi',method)]:[]),
-        toggle,list,bar);
+    page(actions(element('b',rows.length+(isStatement?' işlem':' gider adayı')),action('Başka belge seç',localDocumentScreen)),
+        element('p',account
+            ? 'Hesap hareketleri · Kendi hesapların arasındaki işlemler için “Kendi hesaplarım” seç. Bu tutarlar bütçeye eklenmez.'
+            : 'Yalnızca TL harcamalarını seç. Tarih, iş yeri ve tutarı belgenle karşılaştırıp düzeltebilirsin.'),
+        ...(skippedRows?.length?[]:warnings.map(w=>element('p',w))),...skippedStatementRows(skippedRows),methodField,toggle,list,bar);
     update();
 }

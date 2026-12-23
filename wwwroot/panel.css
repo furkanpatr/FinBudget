@@ -116,6 +116,22 @@ article,form{padding:19px}
 #workspace input,#workspace select{min-width:0;max-width:100%}
 #workspace .pick input{width:20px;min-height:20px;height:20px;margin:0;accent-color:#21735d}
 .pick span{flex:1}
+.skippedRows summary{cursor:pointer;padding:12px 0;font-weight:600}
+.skippedRows ol{padding-left:22px;margin:0;max-height:32vh;overflow:auto;font-size:14px}
+.skippedRows li{margin-bottom:10px}
+.statementGroup{position:relative;border-top:1px solid light-dark(#dae3ed,#42506a);--group-color:light-dark(#475569,#cbd5e1)}
+.statementGroup[data-group="income"]{--group-color:light-dark(#057151,#7be5bd)}
+.statementGroup[data-group="out"]{--group-color:light-dark(#ac3344,#ffa4ab)}
+.statementGroup[data-group="fee"]{--group-color:light-dark(#925000,#ffc06b)}
+.statementGroup[data-group="review"]{--group-color:light-dark(#5840a6,#c6b8ff)}
+#workspace .statementGroup>input{position:absolute;top:16px;left:0;margin:0;width:22px;height:22px;min-height:22px;accent-color:#2460c5;cursor:pointer}
+.statementGroup summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 8px;padding:11px 4px 11px 34px}
+.statementGroup summary::-webkit-details-marker{display:none}
+.statementGroup summary b{color:var(--group-color)}
+.statementGroup summary span{font-size:14px;grid-column:1;font-variant-numeric:tabular-nums}
+.statementGroup summary::after{content:'›';grid-area:1/2/3/3;font-size:22px}
+.statementGroup details[open] summary::after{transform:rotate(90deg)}
+#workspace .statementGroup article{margin:0 0 12px;padding:12px;scroll-margin-block:85px 145px}
 .tools{margin:10px 0}
 .tools button,#workspace article>button{font-size:14px;padding:8px 12px}
 .tools .primary{width:auto;margin:0}

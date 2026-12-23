@@ -63,7 +63,8 @@ export async function updateState(run) {
             accounts:await get('accounts'), cards:await get('cards'), budgets:await get('budget-limits'),
             paid:await get('future-payments?status=paid'), pending:await get('future-payments?status=pending'),
             history:await get('future-payments/history'), recurring:await get('recurring-payments'),
-            expenses:await get('expenses'), incomes:await get('incomes')
+            expenses:await get('expenses'), incomes:await get('incomes'),
+            batches:await get('document-batches'),transfers:await get('internal-transfers')
         };
     })()`);
 }
@@ -75,8 +76,18 @@ export async function exerciseUpdate({fixture,run,send,wait,until,opened,base,ra
     assert.equal(expected.goal,15.29);
     assert.deepEqual(expected.installments,[[33.34],[33.34],[33.33]]);
     assert.equal(expected.budgets[0].spentAmount,33.34);
-    assert.equal(expected.expenses.length,3);
-    for(const name of ['paid','pending','history','recurring','cards','incomes'])
+    assert.equal(expected.expenses.length,4);
+    assert.equal(expected.batches.length,4);
+    assert.equal(expected.transfers.length,1);
+    assert.equal(expected.transfers[0].amount,95.12);
+    assert.equal(expected.incomes.length,3);
+    assert.ok(expected.incomes.some(e=>e.date==='2020-03-04' && e.amount===25.10 &&
+        e.description==='Transfer' && e.incomeCategoryId===5));
+    assert.ok(expected.expenses.some(e=>e.date==='2020-03-03' && e.amount===100.01 &&
+        e.place==='Giden havale' && e.paymentMethodId===2));
+    assert.ok(expected.incomes.some(e=>e.date==='2020-03-03' && e.amount===100.01 &&
+        e.description==='Gelen EFT' && e.incomeCategoryId===5));
+    for(const name of ['paid','pending','history','recurring','cards'])
         assert.equal(expected[name].length,1,name);
     const snapshot=()=>run('localVault.backup().then(b=>b.text())');
     const verify=async(records=expected,ciphertext=raw)=>{
@@ -121,7 +132,7 @@ export async function exerciseUpdate({fixture,run,send,wait,until,opened,base,ra
     await run("api('incomes','POST',{amount:0.01,date:today,incomeCategoryId:1},new AbortController().signal,'last-edit')");
     const finalState=await updateState(run),finalBytes=await snapshot();
     assert.equal(finalState.income,345.68);
-    assert.equal(finalState.incomes.length,2);
+    assert.equal(finalState.incomes.length,4);
     assert.ok(finalBytes!==raw);
     // Release the old client outside the worker scope. A navigation racing activation
     // can still get the old shell, so wait for the registered worker to finish.
