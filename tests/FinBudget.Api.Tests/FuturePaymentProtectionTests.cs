@@ -8,6 +8,37 @@ namespace FinBudget.Api.Tests;
 public class FuturePaymentProtectionTests
 {
     [Fact]
+    public async Task Pay_StalePlanDoesNotWrite_RefreshRecordsExactAmountOnce()
+    {
+        await using var factory = new CustomWebApplicationFactory();
+        using var client = factory.CreateClient();
+        await AuthorizeAsync(client);
+        var plannedDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30));
+        var id = await CreatePaymentAsync(client, plannedDate);
+        var url = $"/api/future-payments/{id}";
+        var original = await GetPaymentAsync(client, id);
+        (await client.PutAsJsonAsync(url, UpdateRequest(500.01m, "medium"))).EnsureSuccessStatusCode();
+        var current = await GetPaymentAsync(client, id);
+
+        async Task<HttpStatusCode> Pay(object expectedPlan) =>
+            (await client.PatchAsJsonAsync(url + "/pay", new { expectedPlan })).StatusCode;
+        Task<JsonElement[]> Expenses() => client.GetFromJsonAsync<JsonElement[]>("/api/expenses")!;
+
+        Assert.Equal(HttpStatusCode.Conflict, await Pay(original));
+        Assert.Equal(HttpStatusCode.Conflict, await Pay(new {
+            amount = 500.011m, categoryId = 1, paymentMethodId = 1, plannedDate
+        }));
+        Assert.Empty(await Expenses());
+        Assert.Empty(await PaymentTestDatabase.ReadHistoryAsync(factory, id));
+        AssertPayment(await GetPaymentAsync(client, id), current, "pending", plannedDate, 500.01m, "medium");
+
+        Assert.Equal(HttpStatusCode.OK, await Pay(current));
+        Assert.Equal(HttpStatusCode.BadRequest, await Pay(current));
+        Assert.Equal(500.01m, Assert.Single(await Expenses()).GetProperty("amount").GetDecimal());
+        Assert.Single(await PaymentTestDatabase.ReadHistoryAsync(factory, id));
+    }
+
+    [Fact]
     public async Task PaidFuturePayment_CannotBeUpdatedOrDeleted()
     {
         await using var factory = new CustomWebApplicationFactory();

@@ -264,6 +264,10 @@ function createDemo(firstMonth, saved) {
             record('postponed',plan.date);
             kind='postponed';
         } else if (operation==='pay') {
+            const expected=body.expectedPlan;
+            if (expected && (expected.amount!==plan.amount || expected.categoryId!==plan.categoryId ||
+                expected.paymentMethodId!==plan.paymentMethodId || expected.plannedDate!==dueDate))
+                throw Error('Ödeme planı değişti. Sayfayı yenileyip güncel bilgileri kontrol edin.');
             if (!validDate(body.date) || body.date>today) throw Error('Ödeme tarihi bugünden sonra olamaz.');
             if (body.existingExpenseId) {
                 const match=expenses.find(e=>e.id===body.existingExpenseId && !e.futurePaymentId &&

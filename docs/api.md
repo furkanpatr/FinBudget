@@ -113,6 +113,8 @@ Bir ödemeyi yalnızca beklemedeyken ve henüz işlem geçmişi yokken değişti
 
 `PATCH /api/future-payments/42/pay` isteği planlı ödemeyi kapatır, geçmişe ekler ve giderle ilişkilendirir. Gövde göndermezseniz gider tarihi Türkiye’de bugündür. Ödemenin tutarı, kategorisi ve ödeme yöntemi plandan alınır. Yanıt `expenseId` ve `date` alanlarını içerir.
 
+Onay ekranı açıldığında gösterilen planın `amount`, `categoryId`, `paymentMethodId` ve `plannedDate` alanlarını `expectedPlan` içinde gönderin. Sunucu bu alanları kilitlediği kayıtla karşılaştırır. Değişiklik varsa gider veya geçmiş kaydı oluşturmadan HTTP 409 döner. Planı yeniden okuyup kullanıcıdan tekrar onay alın. Eski istemciler için `expectedPlan` isteğe bağlıdır. Gönderilmezse güncel plan kullanılır.
+
 Ödemeyi önceden gider olarak kaydettiyseniz ilgili tarihi ve gider numarasını gönderin.
 
 ```json

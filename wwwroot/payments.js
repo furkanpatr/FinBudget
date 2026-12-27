@@ -143,6 +143,8 @@ function postponePlan(p) {
     });
 }
 function payPlan(p) {
+    const {amount,categoryId,paymentMethodId,plannedDate} = p;
+    const expectedPlan = {amount,categoryId,paymentMethodId,plannedDate};
     runFlow('Giderler kontrol ediliyor…',async()=>{
         const [expenses,sources] = await Promise.all([api('expenses?amount='+encodeURIComponent(p.amount)),loadSources()]);
         const date = dateField(session.data.today);
@@ -172,7 +174,7 @@ function payPlan(p) {
         paymentForm(paymentTitle(p),[field('Gerçek ödeme tarihi',date),element('p',lookup(session.data.paymentMethods,method)+
             ' · Mevcut bir gider seçmezsen yeni gider oluşturulur.'),resolve,newFields],'Ödemeyi kaydet',async()=>{
             const existing = Number(duplicate.value);
-            const body = {date:date.value};
+            const body = {date:date.value,expectedPlan};
             if (existing) body.existingExpenseId = existing;
             else {
                 Object.assign(body,source.values(method));

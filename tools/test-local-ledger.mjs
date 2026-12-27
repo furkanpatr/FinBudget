@@ -232,7 +232,11 @@ assert.equal(effect.kind,'postponed');
 await api(payment+'/undo-postpone/'+effect.key.slice(1),'PATCH');
 assert.equal((await pending())[0].plannedDate,env.today);
 await assert.rejects(api(payment+'/pay','PATCH',{date:env.today}));
-await api(payment+'/pay','PATCH',{date:env.today,existingExpenseId:expense.id});
+for (const change of [{amount:100},{plannedDate:'2028-02-03'},{categoryId:2},{paymentMethodId:1}])
+    await assert.rejects(api(payment+'/pay','PATCH',{date:env.today,existingExpenseId:expense.id,
+        expectedPlan:{...plan,...change}}),/Ödeme planı değişti/);
+assert.equal((await pending()).length,1);
+await api(payment+'/pay','PATCH',{date:env.today,existingExpenseId:expense.id,expectedPlan:plan});
 reload();
 await assert.rejects(api(payment+'/pay','PATCH',{date:env.today}));
 await assert.rejects(api('expenses/'+expense.id,'DELETE'));

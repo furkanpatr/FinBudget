@@ -8,8 +8,9 @@ namespace FinBudget.Api.Endpoints;
 
 public static class FuturePaymentEndpoints
 {
+    public record PlanSnapshot(decimal Amount, int CategoryId, int PaymentMethodId, DateOnly PlannedDate);
     public record PayRequest(DateOnly? Date = null, int? ExistingExpenseId = null, bool SeparatePurchase = false,
-        int? AccountId = null, int? CardId = null, int? InstallmentCount = null);
+        int? AccountId = null, int? CardId = null, int? InstallmentCount = null, PlanSnapshot? ExpectedPlan = null);
 
     private const string EditablePayment = """
         WHERE id = @id
@@ -614,6 +615,12 @@ public static class FuturePaymentEndpoints
                     return Results.NotFound(new { message = "Gelecek ödeme bulunamadı" });
                 if (plan.Paid)
                     return Results.BadRequest(new { message = "Bu ödeme zaten yapılmış." });
+                if (request?.ExpectedPlan is { } expected &&
+                    expected != new PlanSnapshot(plan.Amount, plan.CategoryId, plan.MethodId, plan.Date))
+                    return Results.Conflict(new
+                    {
+                        message = "Ödeme planı değişti. Sayfayı yenileyip güncel bilgileri kontrol edin."
+                    });
 
                 var date = request?.Date ?? DateOnly.FromDateTime(
                     TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Istanbul"));

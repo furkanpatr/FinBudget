@@ -429,6 +429,11 @@ function parseLocalDocument(pages,table={}) {
             }
             continue;
         }
+        // Unlike card purchases, account debits need an explicit minus sign.
+        if(account && !parts[2].startsWith('-')) {
+            omit(sources[index],tokens[0],'Borç yönü doğrulanamadı.');
+            continue;
+        }
         rows.push({date,place,amount});
         if (rows.length>500) return fail('En fazla 500 işlem okunabilir. Daha kısa bir ekstre seç.');
     }
