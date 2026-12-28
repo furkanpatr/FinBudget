@@ -163,8 +163,15 @@ function savingsPanel(data,net) {
         bar.max=goal;
         bar.value=Math.min(goal,Math.max(0,net));
         bar.setAttribute('aria-label','Aylık tasarruf hedefi');
+        const {achieved,percent,gap}=goalProgress(net,goal);
         box.append(bar,element('p','Aylık net '+money(net/100)+' · Hedef '+money(goal/100)),
-            element('strong',net>=goal?'Hedefe ulaştın!':money((goal-net)/100)+' kaldı'));
+            element('strong','%'+percent+' · '+(achieved?'Hedefe ulaştın!':money(gap/100)+' kaldı')));
+        if (gap<0) box.append(element('p','Hedefin '+money(-gap/100)+' üzerindesin.'));
+        if (gap>0 && data.today.slice(0,7)===month.slice(0,7)) {
+            const remaining=Number(shift(month,1,-1).slice(-2))-Number(data.today.slice(-2))+1;
+            box.append(element('p','Bugün dahil kalan '+remaining+' günde günlük ortalama '+
+                money(Math.ceil(gap/remaining)/100)+' net artış gerekiyor.'));
+        }
     } else box.append(element('p','Bu ay gelirinden ne kadarını ayırmak istiyorsun?'));
     return box;
 }

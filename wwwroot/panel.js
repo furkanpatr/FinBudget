@@ -159,6 +159,10 @@ function renderMonthlySummary(data,figures) {
         'Geçen aya göre net '+money(Math.abs(delta)/100)+(delta>0?' arttı':' azaldı');
     const detail=$('savingDetail');
     detail.replaceChildren(savingsPanel(data,net));
+    bindInsights(detail,month,request.signal);
+    const report=block(element('small','Aylık özet ve kategori toplamları · PDF şifresizdir.'),reportButton(month,data));
+    report.className='reportActions';
+    detail.append(report);
     if (empty) {
         detail.append(element('p','Bu aya işlem eklediğinde tasarruf analizini burada görebilirsin.'));
         return;

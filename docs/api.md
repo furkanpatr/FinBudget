@@ -142,6 +142,8 @@ API açıkken her dakika en fazla 200 vade kontrol edilir. Her turda abonelik ba
 
 ## Aylık özet
 
+Panel ilk açılışta `includeTrend=false` kullanır. Aylık özet açıldığında `GET /api/dashboard?month=2026-12-01&includeTrend=true` isteği seçili ay dahil altı ayı eskiden yeniye sıralar. `trend` dizisinde her ay için `month`, `income`, taksit paylarını içeren gider toplamı `amount` ve varsa `savingsGoal` döner. Kayıtsız ayların gelir ve gideri sıfır, tanımsız hedefler `null` olur. `includeTrend=false` için dizi boştur.
+
 Genel Bakış sayfasındaki Aylık özet, seçili ayı önceki takvim ayıyla karşılaştırır. Dashboard yanıtındaki `previousMonth` alanı önceki ayın gelirini, giderini ve gidere dahil taksit payını verir. Tutarlar kuruş üzerinden karşılaştırılır. Bekleyen ödemeler toplama girmez.
 
 Tasarruf oranı = (gelir − gider) / gelir × 100. Gelir yoksa oran gösterilmez. Gider geliri aşarsa açık ve negatif oran gösterilir. Net tutar, kayıtlı işlemlerden kalan farktır. Güncel ay tamamlanmadan karşılaştırma değişebilir.

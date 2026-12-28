@@ -251,15 +251,15 @@ async function agendaView(data,signal) {
     const toolbar = token ? actions(action('Ödeme planla',()=>editView('Ödemeler',data,()=>planEditor(false)),true),
         action('Tüm ödemeler',()=>open('Bekleyen'))) : null;
     if(toolbar) toolbar.classList.add('agendaActions');
-    const active = recurring.filter(p=>p.automatic && p.isActive).sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate));
-    const fixed = active.reduce((sum,p)=>sum+Math.round(p.amount*100),0);
+    const {active,monthly:fixed,annual}=subscriptionSummary(recurring,data.today);
     const next = active[0];
     const nodes=[];
     if(next || !token) {
         const manage=action('Abonelikler',()=>open('Abonelikler'));
         if(next) manage.append(element('b',money(fixed/100)+' / ay'));
         const subscriptions=block(manage);
-        if(next) subscriptions.append(element('small','Sıradaki · '+next.name+' · '+displayDate(next.nextDueDate)+' · '+money(next.amount)));
+        if(next) subscriptions.append(element('small','Yıllık karşılık '+money(annual/100)),
+            element('small','Sıradaki · '+next.name+' · '+displayDate(next.nextDueDate)+' · '+money(next.amount)));
         subscriptions.className='subscriptions';
         nodes.push(subscriptions);
     }
@@ -287,7 +287,13 @@ async function agendaView(data,signal) {
 }
 
 async function budgetView(data,signal) {
-    const budgets = (await readView('budget-limits',signal)).filter(b=>b.period===month);
+    const period=month;
+    const live=period===data.today.slice(0,7)+'-01';
+    const [limits,rows]=await Promise.all([
+        readView('budget-limits',signal),
+        live ? readView('dashboard/transactions?month='+period+'&kind=expense',signal).catch(()=>null) : null
+    ]);
+    const budgets=limits.filter(b=>b.period===period);
     function edit(item) {
         editView('Bütçeler',data,()=>{
             const category = choice(data.expenseCategories,item?.categoryId,'Kategori seç');
@@ -302,6 +308,13 @@ async function budgetView(data,signal) {
     const title = heading('Aylık kategori sınırları');
     title.append(action('Bütçe ekle',()=>edit(),true));
     const nodes = [title,element('p','Harcamalara bu ayın taksit payları dahildir.')];
+    if (rows) {
+        const forecast=element('article');
+        forecast.className='forecast';
+        forecast.append(heading('Ay sonu gider tahmini'),element('strong',money(expenseForecast(rows,data.today)/100)),
+            element('p','Bugüne kadarki tek seferlik giderlerin günlük ortalamasına göre hesaplanır. Taksit payları, ödenmiş planlar ve ileri tarihli giderler bir kez sayılır. Bekleyen ödemeler hariçtir.'));
+        nodes.push(forecast);
+    } else if (live) nodes.push(element('p','Tahmin için işlem bilgileri alınamadı.'));
     if (!budgets.length) nodes.push(element('p','Bu ay için sınır belirlemedin.'));
     for (const item of budgets) {
         const name = item.name || lookup(data.expenseCategories,item.categoryId);
@@ -318,6 +331,13 @@ async function budgetView(data,signal) {
         }
         const row = element('article');
         row.append(heading(name,info),meter,element('p',money(item.spentAmount)+' harcandı · Sınır '+money(item.amount)));
+        if (rows) {
+            const estimate=expenseForecast(rows.filter(r=>r.categoryId===item.categoryId),data.today);
+            const warning=limitOutlook(item,estimate);
+            const note=element('p','Ay sonu tahmini '+money(estimate/100)+(warning?' · '+warning:''));
+            if (warning) note.className='late';
+            row.append(note);
+        }
         row.append(actions(action('Düzenle',()=>edit(item)),action('Kaldır',()=>editView('Bütçeler',data,()=>
             verifyAction(name,'Bu ayın sınırı kaldırılacak. Giderler korunur.','Kaldırmayı onayla',async()=>{
                 await api('budget-limits/'+item.id,'DELETE');

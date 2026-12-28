@@ -78,7 +78,10 @@ public static class DashboardEndpoints
                         'expense', coalesce(sum(amount),0),
                         'installments', coalesce(sum(amount) FILTER (WHERE installment_count>1),0))
                         FROM spending WHERE date >= @previous AND date < @month),
-                    'trend', CASE WHEN @includeTrend THEN (SELECT json_agg(json_build_object('month',start,'amount',coalesce(expense,0))
+                    'trend', CASE WHEN @includeTrend THEN (SELECT json_agg(json_build_object('month',start,'amount',coalesce(expense,0),
+                        'savingsGoal',(SELECT g.amount FROM savings_goals g WHERE g.user_id=@userId AND g.period=start),
+                        'income',(SELECT coalesce(sum(i.amount),0) FROM incomes i WHERE i.user_id=@userId
+                            AND i.date>=start AND i.date<(start+interval '1 month')::date))
                         ORDER BY start) FROM months LEFT JOIN totals USING(start)) ELSE '[]'::json END,
                     'categories', (SELECT json_agg(g ORDER BY amount DESC,name) FROM (
                         SELECT c.name, sum(s.amount) amount FROM current_spending s

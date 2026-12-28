@@ -7,6 +7,30 @@ const shift=asset('panel.js').match(/function shift\([\s\S]*?\n}/)[0];
 const month='2028-01-01';
 const env={today:'2028-01-31',URLSearchParams,structuredClone};
 const createDemo=runInNewContext(shift+'\n'+asset('demo.js')+'\ncreateDemo',env);
+const totalCents=asset('panel.js').match(/const totalCents = [^;]+;/)[0];
+const insights=runInNewContext(shift+'\n'+totalCents+'\n'+asset('insights.js')+
+    '\n({expenseForecast,limitOutlook,subscriptionSummary,goalProgress})',{money:String});
+assert.equal(insights.goalProgress(-500,1000).gap,1500);
+assert.equal(insights.goalProgress(9999,10000).percent,99);
+assert.equal(insights.goalProgress(10000,10000).achieved,true);
+assert.equal(insights.goalProgress(15000,10000).percent,100);
+const monthlyPlan={automatic:true,isActive:true,amount:49.99,nextDueDate:'2028-01-31'};
+const subscriptions=insights.subscriptionSummary([monthlyPlan,{...monthlyPlan,isActive:false},
+    {...monthlyPlan,automatic:false},{...monthlyPlan,nextDueDate:'2028-03-01'}],'2028-01-31');
+assert.equal(subscriptions.annual,119976);
+assert.equal(subscriptions.renewals.length,1);
+const projected=[
+    {monthlyAmount:10.01,displayDate:'2028-02-01'},
+    {monthlyAmount:33.34,displayDate:'2028-02-03',installmentCount:3},
+    {monthlyAmount:20,displayDate:'2028-02-01',futurePaymentId:1},
+    {monthlyAmount:5,displayDate:'2028-02-29'}
+];
+assert.equal(insights.expenseForecast(projected,'2028-02-10'),8737);
+assert.equal(insights.expenseForecast(projected,'2028-02-29'),6835);
+assert.equal(insights.expenseForecast([],'2028-01-01'),0);
+assert.match(insights.limitOutlook({amount:100,spentAmount:70},11001),/10.01/);
+assert.match(insights.limitOutlook({amount:100,spentAmount:80},9000),/yaklaştın/);
+assert.equal(insights.limitOutlook({amount:100,spentAmount:79.99},9500),'');
 const dashboard='dashboard?month='+month;
 const score='reports/financial-discipline-score';
 let api=createDemo(month,null);
@@ -206,6 +230,13 @@ assert.deepEqual(await api('cards'),[]);
 assert.equal((await api('cards?includeArchived=true'))[0].name,'Kart');
 assert.equal((await api(dashboard)).income,200.29);
 assert.equal((await api(dashboard)).savingsGoal,15.29);
+assert.equal((await api(dashboard+'&includeTrend=false')).trend.length,0);
+const historyRows=(await api('dashboard?month=2028-03-01&includeTrend=true')).trend;
+assert.equal(historyRows.length,6);
+assert.equal(historyRows[3].income,200.29);
+assert.equal(historyRows[3].savingsGoal,15.29);
+assert.equal(historyRows[4].savingsGoal,null);
+assert.deepEqual(Array.from(historyRows.slice(3),r=>r.amount),[33.34,33.34,33.33]);
 assert.equal((await api('budget-limits'))[0].spentAmount,33.34);
 const installments=[];
 for (const period of [month,'2028-02-01','2028-03-01']) {

@@ -17,6 +17,14 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 3. Bağlantıyı kesip aynı adresten tekrar açmayı dene. Varsayılan olarak yeniden açılışta ve beş dakika arka planda kaldıktan sonra kasa parolası istenir.
 4. **Bu cihazda 30 gün boyunca parola sorma** seçeneğini yalnızca kendi kilitli cihazında kullan. Bu seçim tarayıcıda dışa aktarılamayan bir CryptoKey saklar. Cihazına erişen biri de kasayı açabilir. Süre uygulama tarafından cihaz saatine göre denetlenir. **Ayarlar → Otomatik girişi kapat** kayıtlı anahtarı siler. Mevcut oturum devam eder, sonraki açılışta parolan gerekir. Süre dolduğunda ilk kontrolde otomatik açılış kapatılır. Üyelik ve kayıtlar korunur. Yedeklere oturum anahtarı eklenmez.
 
+## Aylık analiz ve planlama
+
+- **Genel Bakış → Aylık özet** altında seçili ayı önceki ayla karşılaştırabilir, altı aylık gider eğilimini görebilirsin. Beş aylık ortalamada kayıtsız aylar sıfır sayılır.
+- Her ay için bir birikim hedefi belirleyebilirsin. İlerleme, kayıtlı gelirden giderler çıkarılarak hesaplanır. Açık varsa hedefe kalan tutar bu açığı da içerir. Geçmişte yalnızca hedef belirlenen aylar sayılır.
+- **Bütçeler** ekranı bu ayın günlük harcama ortalamasını ayın tamamına uygular. Taksit payları, plana bağlı giderler ve gelecek tarihli kayıtlar bir kez eklenir. Bekleyen ödemeler dahil edilmez. Ay başında büyük tek seferlik harcamalar tahmini yükseltebilir. Kategori sınırının %80’ine ulaştığında veya tahmin sınırı geçtiğinde uyarı görürsün.
+- **Abonelikler** ekranı etkin aboneliklerin güncel aylık bedellerinden yıllık karşılığı hesaplar. Bugün dahil 30 gün içindeki sıradaki yenilemeler listelenir.
+- **Aylık özet → PDF indir** ile gelir, gider, net tutar, hedef ve kategori toplamlarını cihazında kaydedebilirsin. PDF şifresizdir. Kasa yedeği olarak kullanılamaz.
+
 ## Yedekleme ve geri yükleme
 
 **Ayarlar → Şifreli yedek indir** tüm kasanın bir kopyasını alır. Dosyayı başka bir güvenli ortama taşı. İndirilenler klasörünün bulut eşitlemesini kontrol et. Otomatik yedekleme yoktur. Tarayıcı site verilerini temizlerse, cihaz kaybolursa veya gizli pencere kapanırsa tek kopya kaybolabilir.

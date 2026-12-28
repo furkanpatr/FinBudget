@@ -138,6 +138,10 @@ async function scenario() {
     const summaryTable = ()=>$('savingDetail').querySelector('table');
     check(summaryTable().rows[4].cells[2].textContent===$('net').textContent &&
         summaryTable().rows[3].cells[2].textContent===money(500),'demo monthly shares');
+    await tick();
+    check(document.querySelectorAll('.trendRow').length===6,'six monthly totals');
+    check(document.querySelector('.goalHistory progress')?.max===1500000,'goal timeline');
+    check(document.querySelector('.trendRow:last-child').textContent.includes($('expense').textContent),'trend monthly share');
     check($('monthlySummary').scrollWidth<=$('monthlySummary').clientWidth,'summary width');
     const previousNet=summaryTable().rows[4].cells[1].textContent;
     $('prev').click();
@@ -182,7 +186,26 @@ async function scenario() {
         check(!flow.open && $('inspector').textContent.includes('Kitap alışverişi') &&
             $('inspector').getBoundingClientRect().left>$('ledger').getBoundingClientRect().right,'inline selection');
     }
-    $('search').value='kitap';
+    const sortLedger=value=>{
+        $('ledgerSort').value=value;
+        $('ledgerSort').dispatchEvent(new Event('change'));
+    };
+    sortLedger('highest');
+    check($('recent').firstChild.textContent.includes(money(38500)),'highest first');
+    sortLedger('lowest');
+    check($('recent').firstChild.textContent.includes(money(500)),'sort by installment share');
+    sortLedger('oldest');
+    check($('recent').firstChild.textContent.includes('Ev kirası'),'oldest first');
+    sortLedger('newest');
+    $('search').value='maas hesabi';
+    $('search').dispatchEvent(new Event('input'));
+    check(!$('filterBar').hidden && $('filterLabel').textContent==='Gelir '+money(38500)+' · Gider '+money(10500),'account totals');
+    check($('ledger').scrollWidth<=$('ledger').clientWidth,'filtered ledger width');
+    $('kinds').children[2].click();
+    check($('filterLabel').textContent==='Gider '+money(10500),'account expense only');
+    $('clearFilter').click();
+    check(!$('search').value && $('filterBar').hidden,'clear search and kind');
+    $('search').value='ALISVERISI   KITAP';
     $('search').dispatchEvent(new Event('input'));
     check($('recent').children.length===1,'search');
     $('recent').firstChild.click();
@@ -262,9 +285,11 @@ async function scenario() {
     $('search').value='Kişisel';
     $('search').dispatchEvent(new Event('input'));
     check($('recent').children.length===2,'search by category');
+    check($('filterLabel').textContent==='Gider '+money(1800),'category total uses monthly share');
     $('search').value='eşleşme yok';
     $('search').dispatchEvent(new Event('input'));
     check(!$('recent').querySelector('button') && !$('inspector').querySelector('dl'),'empty search');
+    check(!$('filterLabel').textContent && !$('filterBar').hidden,'clear empty search without stale totals');
     $('search').value='';
     $('search').dispatchEvent(new Event('input'));
     check(document.documentElement.scrollWidth<=innerWidth,'dashboard width');
@@ -310,6 +335,7 @@ async function scenario() {
     check(!$('overview').hidden && !$('firstSteps').hidden && !mutations.length,'demo reset');
     await visit('settings');
     await visit('budgets');
+    check(bodyView.querySelector('.forecast')?.textContent.includes('Ay sonu'),'current forecast');
     const goalBox=()=>bodyView.querySelector('.goalPanel');
     check(goalBox().querySelector('progress').max===1500000,'demo goal');
     await chooseButton(goalBox(),'Hedefi düzenle');
@@ -391,7 +417,7 @@ async function scenario() {
     check($('income').textContent===priorIncome && $('expense').textContent===prior,'demo reset');
     check(!$('unread').hidden,'demo read reset');
     const fixed = ()=>$('payments').querySelector('.subscriptions');
-    check(fixed().textContent.includes(money(9900)),'demo monthly total');
+    check(fixed().textContent.includes(money(9900)) && fixed().textContent.includes(money(118800)),'demo subscription totals');
     check(fixed().querySelectorAll('button').length===1 && !fixed().textContent.includes('Abonelik ekle'),'one subscription entry');
     fixed().querySelector('button').click();
     await tick();
@@ -418,11 +444,12 @@ async function scenario() {
         $('expense').textContent===prior,'demo create subscription');
     fixed().querySelector('button').click();
     await tick();
+    check(workspace.querySelector('.subscriptionCosts').textContent.includes(money(119399.88)),'annual subscription cents');
     const music = [...workspace.querySelectorAll('article')].find(a=>a.textContent.includes('Müzik'));
     [...music.querySelectorAll('button')].find(b=>b.textContent==='Duraklat').click();
     await tick();
     await press('Duraklat');
-    check(fixed().textContent.includes(money(9900)),'demo paused total');
+    check(fixed().textContent.includes(money(9900)) && fixed().textContent.includes(money(118800)),'demo paused total');
     const planRow=id=>$('payments').querySelector('[data-plan="'+id+'"]');
     check(planRow(1).classList.contains('overdue'),'late card');
     await chooseButton(planRow(1),'Ertele');
@@ -670,7 +697,8 @@ const integration = process.argv.includes('--account');
 const asset = name=>readFileSync(new URL('../wwwroot/'+name,import.meta.url),'utf8');
 const files = new Map([
     ['/',asset('index.html').replace('</head>','<script defer src="/test.js"></script></head>')],
-    ['/panel.js',asset('panel.js')],['/panel.css',asset('panel.css')],['/install.js',asset('install.js')],
+    ['/monthly-report.js',asset('monthly-report.js')],
+    ['/panel.js',asset('panel.js')],['/insights.js',asset('insights.js')],['/panel.css',asset('panel.css')],['/install.js',asset('install.js')],
     ...['theme.js','demo.js','workflow.js','transactions.js','imports.js','payments.js','account.js','views.js','notifications.js','push.js','push-worker.js'].map(file=>['/'+file,asset(file)]),
     ['/test.js','('+(integration?accountScenario:scenario).toString()+')().catch(error=>document.body.dataset.testFailure=error.message)']
 ]);

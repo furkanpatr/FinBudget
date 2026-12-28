@@ -25,7 +25,7 @@ if (process.argv.includes('--release') && (!email || /@(?:example\.(?:org|net|co
     throw Error('Yayın için gerçek bir başvuru adresi ayarla.');
 const digest = (data, format = 'base64') => createHash('sha256').update(data).digest(format);
 const scripts = [
-    'install', 'theme', 'demo', 'panel', 'workflow', 'transactions', 'imports', 'payments',
+    'install', 'theme', 'demo', 'panel', 'insights', 'monthly-report', 'workflow', 'transactions', 'imports', 'payments',
     'account', 'views', 'notifications', 'push', 'local-vault', 'local-ui', 'local-document-parser', 'local-documents'
 ].map(name => name + '.js');
 

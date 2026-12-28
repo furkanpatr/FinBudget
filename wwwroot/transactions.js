@@ -7,6 +7,8 @@ const types = [undefined,false,true];
 kinds.forEach((button,index)=>button.onclick = ()=>filterLedger?.(types[index],false,true));
 function resetLedger() {
     filterLedger = null;
+    $('ledgerSort').onchange = null;
+    $('ledgerSort').value = 'newest';
     $('clearFilter').onclick = $('search').oninput = null;
     $('filterBar').hidden = true;
     for (const id of ['count','incomeCount','expenseCount','inspector','filterLabel']) $(id).replaceChildren();
@@ -124,9 +126,13 @@ function inspectEntry(entry,data) {
     target.append(card);
 }
 
+function ledgerText(value) {
+    return value.toLocaleLowerCase('tr').replaceAll('ı','i').normalize('NFD').replace(/\p{M}/gu,'');
+}
+
 async function showRecent(data,signal) {
     resetLedger();
-    const list = $('recent'), search = $('search');
+    const list = $('recent'), search = $('search'), sort = $('ledgerSort');
     search.value = '';
     search.oninput = null;
     list.textContent = 'Yükleniyor…';
@@ -140,7 +146,7 @@ async function showRecent(data,signal) {
                     : lookup(data.incomeCategories,row.incomeCategoryId));
                 const name = row.place || row.description || category;
                 const keywords = [name,category,row.description,row.cardName,row.accountName,expense?'Gider':'Gelir'];
-                return {row,expense,name,category,text:keywords.join(' ').toLocaleLowerCase('tr')};
+                return {row,expense,name,category,cents:Math.round(row.monthlyAmount*100),text:ledgerText(keywords.join(' '))};
             });
         }));
         if (signal.aborted) return;
@@ -164,16 +170,28 @@ async function showRecent(data,signal) {
         const renderRows = ()=>{
             list.replaceChildren();
             list.scrollTop = 0;
-            const query = search.value.trim().toLocaleLowerCase('tr');
-            const matches = entries.filter(item=>item.text.includes(query) && (!selection || item.expense===selection.expense));
+            const query = ledgerText(search.value).split(/\s+/).filter(Boolean);
+            const matches = entries.filter(item=>(!selection || item.expense===selection.expense) &&
+                query.every(word=>item.text.includes(word)));
+            if (sort.value==='oldest') matches.sort((a,b)=>a.row.displayDate.localeCompare(b.row.displayDate));
+            if (sort.value==='highest') matches.sort((a,b)=>b.cents-a.cents);
+            if (sort.value==='lowest') matches.sort((a,b)=>a.cents-b.cents);
             $('count').textContent = matches.length;
             kinds.forEach((button,index)=>button.setAttribute('aria-pressed',String(selection?.expense===types[index])));
-            $('filterBar').hidden = !selection;
-            if (selection) {
-                const cents = matches.reduce((sum,item)=>sum+Math.round(item.row.monthlyAmount*100),0);
-                $('filterLabel').textContent = (selection.expense?'Giderler':'Gelirler')+' · '+money(cents/100);
+            const filtered = !!selection || query.length>0;
+            $('filterBar').hidden = !filtered;
+            const totals = [];
+            if (filtered && matches.length) {
+                let income=0, expense=0;
+                for (const item of matches) {
+                    if (item.expense) expense+=item.cents;
+                    else income+=item.cents;
+                }
+                if (income) totals.push('Gelir '+money(income/100));
+                if (expense) totals.push('Gider '+money(expense/100));
             }
-            if (!matches.length) list.append(element('p',query || selection?'Eşleşen işlem yok.':'Bu ay henüz işlem yok.'));
+            $('filterLabel').textContent = totals.join(' · ');
+            if (!matches.length) list.append(element('p',filtered?'Eşleşen işlem yok.':'Bu ay henüz işlem yok.'));
             let offset = 0;
             function more() {
                 for (const entry of matches.slice(offset,offset+6)) {
@@ -210,6 +228,7 @@ async function showRecent(data,signal) {
         };
         $('clearFilter').onclick = ()=>filterLedger();
         search.oninput = renderRows;
+        sort.onchange = renderRows;
         renderRows();
     } catch {
         if (!signal.aborted) list.textContent = 'İşlemler alınamadı. Ayı yenileyerek tekrar dene.';

@@ -40,11 +40,26 @@ function paymentScreen(tab='Bekleyen',offset=0) {
                             const result = await api('recurring-payments/process-due','POST');
                             completed(result.createdCount+' bekleyen ödeme oluşturuldu.');
                         }))) : actions(add),list);
+                if (key==='Abonelikler') {
+                    const {active,monthly,annual,renewals}=subscriptionSummary(items,session.data.today);
+                    if (active.length) {
+                        const summary=block(element('strong',money(monthly/100)+' / ay · '+money(annual/100)+' / yıl'),
+                            element('p','Yıllık karşılık, aktif aboneliklerin bugünkü fiyatlarıyla 12 aylık toplamıdır.'),
+                            element('b','Önümüzdeki 30 gün'));
+                        summary.className='subscriptionCosts';
+                        if (!renewals.length) summary.append(element('p','Yaklaşan yenileme yok.'));
+                        for (const item of renewals) {
+                            summary.append(element('p',displayDate(item.nextDueDate)+' · '+item.name+' · '+money(item.amount)));
+                        }
+                        workspace.insertBefore(summary,list);
+                    }
+                }
                 for (const p of items.filter(p=>!!p.automatic===(key==='Abonelikler')).sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate))) {
                     const toggle = p.isActive?'Duraklat':'Etkinleştir';
                     list.append(paymentItem(paymentTitle(p),
                         [p.automatic?'Aylık abonelik':lookup(intervals,p.frequency),displayDate(p.nextDueDate),p.isActive?'Aktif':'Duraklatıldı',
-                         lookup(session.data.paymentMethods,p.paymentMethodId)].join(' · '),
+                         lookup(session.data.paymentMethods,p.paymentMethodId),
+                         p.automatic && p.isActive && money(Math.round(p.amount*100)*12/100)+' / yıl'].filter(Boolean).join(' · '),
                         action('Düzenle',()=>planEditor(true,p)),
                         action(toggle,()=>verifyAction(paymentTitle(p),'Mevcut ödemeler değişmez.',toggle,async()=>{
                             await api('recurring-payments/'+p.id+'/status','PATCH',{isActive:!p.isActive});

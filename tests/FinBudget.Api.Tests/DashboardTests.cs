@@ -154,6 +154,8 @@ public class DashboardTests(CustomWebApplicationFactory factory) : IClassFixture
         })).EnsureSuccessStatusCode();
         var data = await client.GetFromJsonAsync<JsonElement>(path);
         Assert.Equal(900m, data.GetProperty("income").GetDecimal());
+        (await client.PutAsJsonAsync("/api/savings-goals/2027-01-01", new { amount=400.01m })).EnsureSuccessStatusCode();
+        data = await client.GetFromJsonAsync<JsonElement>(path);
         var compact = await client.GetFromJsonAsync<JsonElement>(path+"&includeTrend=false");
         Assert.Equal(0, compact.GetProperty("trend").GetArrayLength());
         Assert.Equal(500, compact.GetProperty("categories")[0].GetProperty("amount").GetDecimal());
@@ -162,6 +164,10 @@ public class DashboardTests(CustomWebApplicationFactory factory) : IClassFixture
         Assert.Equal(0, trend[3].GetProperty("amount").GetDecimal());
         Assert.Equal(500, trend[4].GetProperty("amount").GetDecimal());
         Assert.Equal(500, trend[5].GetProperty("amount").GetDecimal());
+        Assert.Equal(400.01m, trend[5].GetProperty("savingsGoal").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, trend[4].GetProperty("savingsGoal").ValueKind);
+        Assert.Equal(900m, trend[5].GetProperty("income").GetDecimal());
+        Assert.Equal(0m, trend[4].GetProperty("income").GetDecimal());
         Assert.Equal(500, data.GetProperty("categories")[0].GetProperty("amount").GetDecimal());
         Assert.Equal(expenseCategory.GetProperty("name").GetString(), data.GetProperty("categories")[0].GetProperty("name").GetString());
         Assert.Equal(4, data.GetProperty("installments")[0].GetProperty("remaining").GetInt32());
@@ -173,5 +179,7 @@ public class DashboardTests(CustomWebApplicationFactory factory) : IClassFixture
         Assert.Equal(JsonValueKind.Null, empty.GetProperty("payments").ValueKind);
         Assert.Equal(JsonValueKind.Null, empty.GetProperty("installments").ValueKind);
         Assert.Equal(0, empty.GetProperty("trend")[5].GetProperty("amount").GetDecimal());
+        Assert.Equal(0, empty.GetProperty("trend")[5].GetProperty("income").GetDecimal());
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("trend")[5].GetProperty("savingsGoal").ValueKind);
     }
 }

@@ -334,7 +334,15 @@ function createDemo(firstMonth, saved) {
             savingsGoals:Array.from(savingsGoals,([period,amount])=>({period,amount})),accounts,cards,incomes,expenses,budgets,recurring,payments:pending,history:events,
             expenseCategories,incomeCategories,paymentMethods
         });
-        if (route==='dashboard') return dashboard(params.get('month'));
+        if (route==='dashboard') {
+            const period=params.get('month');
+            const result=dashboard(period);
+            result.trend=params.get('includeTrend')==='true' ? Array.from({length:6},(_,i)=>{
+                const month=shift(period,i-5);
+                return {month,income:sum(rows(month,false)),amount:sum(rows(month,true)),savingsGoal:savingsGoals.get(month)??null};
+            }) : [];
+            return result;
+        }
         if (route==='dashboard/transactions') return rows(params.get('month'),params.get('kind')==='expense');
         const [type,key,operation] = route.split('/');
         if (type==='savings-goals') {

@@ -148,6 +148,43 @@ try {
     await run("$('amount').value='345,67';$('save').click()");
     await wait("!$('editor').open && $('income').textContent.includes('345,67')");
     await wait("!!$('search').getClientRects().length && !!$('kinds').getClientRects().length");
+    assert.equal(await run("!!$('ledgerSort').getClientRects().length"),true);
+    await run("$('search').value='GELIR';$('search').dispatchEvent(new Event('input'))");
+    assert.equal(await run("$('filterLabel').textContent==='Gelir '+money(345.67)"),true);
+    await run("$('clearFilter').click()");
+    await run("$('monthlySummary').open=true");
+    await wait("document.querySelectorAll('.trendRow').length===6");
+    await run("$('downloadReport').click()");
+    const reportPath=join(folder,await until(()=>readdirSync(folder).find(name=>name.endsWith('.pdf'))));
+    const reportBytes=readFileSync(reportPath);
+    assert.ok(reportBytes.toString('ascii').startsWith('%PDF-1.4'));
+    const pdfText=await run(`(async()=>{
+        const lib=await import(new URL('./document-pdf.js',location.href).href);
+        lib.GlobalWorkerOptions.workerSrc=new URL('./document-pdf-worker.js',location.href).href;
+        async function read(bytes) {
+            const task=lib.getDocument({data:bytes,useWasm:false,useWorkerFetch:false,isEvalSupported:false});
+            try {
+                const doc=await task.promise, pages=[];
+                for(let n=1;n<=doc.numPages;n++){
+                    const page=await doc.getPage(n);
+                    pages.push((await page.getTextContent()).items.map(i=>i.str).join(' '));
+                }
+                return pages;
+            } finally {await task.destroy()}
+        }
+        const file=Uint8Array.from(atob('${reportBytes.toString("base64")}'),s=>s.charCodeAt(0));
+        const categories=Array.from({length:39},(_,i)=>({name:'Sağlık ve Ulaşım '+i,amount:100-i}));
+        const multi=monthlyReport(month,{income:0,categories,installments:[{amount:33.34}]});
+        return [await read(file),await read(new Uint8Array(await multi.arrayBuffer()))];
+    })()`);
+    assert.equal(pdfText[0].length,1);
+    assert.match(pdfText[0][0],/345,67 TL/);
+    assert.doesNotMatch(pdfText[0][0],/privateNick|ÖRNEK VERİ/);
+    assert.equal(pdfText[1].length,2);
+    assert.match(pdfText[1][0],/33,34 TL/);
+    assert.match(pdfText[1][1],/Sağlık ve Ulaşım 38/);
+    await run("$('monthlySummary').open=false");
+    console.log('PASS offline PDF download, Turkish text, monthly share and pagination');
     await run("Promise.all(["+post('privateAlpha')+","+post('privateBeta')+"])");
     const get="api('accounts','GET',null,new AbortController().signal).then(x=>x.map(a=>a.name))";
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
