@@ -335,7 +335,7 @@ async function scenario() {
     check(!$('overview').hidden && !$('firstSteps').hidden && !mutations.length,'demo reset');
     await visit('settings');
     await visit('budgets');
-    check(bodyView.querySelector('.forecast')?.textContent.includes('Ay sonu'),'current forecast');
+    check(!/tahmin/i.test(bodyView.textContent) && bodyView.textContent.includes('harcandı'),'recorded spending only');
     const goalBox=()=>bodyView.querySelector('.goalPanel');
     check(goalBox().querySelector('progress').max===1500000,'demo goal');
     await chooseButton(goalBox(),'Hedefi düzenle');

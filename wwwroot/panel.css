@@ -609,8 +609,7 @@ input[type=date],input[type=month]{display:block;box-sizing:border-box;min-width
 .goalHistory{margin-top:22px}
 .goalHistory>div:not(.sectionTitle){display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px 12px;font-size:14px;margin-top:12px}
 .goalHistory progress{width:100%;height:12px;accent-color:#138367}
-.forecast strong{font-size:24px;font-variant-numeric:tabular-nums}
-.subscriptionCosts,.forecast{background:light-dark(#f1f6ff,#25334b);overflow-wrap:anywhere}
+.subscriptionCosts{background:light-dark(#f1f6ff,#25334b);overflow-wrap:anywhere}
 .subscriptionCosts{padding:16px;border-radius:16px;margin:12px 0}
 .subscriptionCosts p{margin:6px 0 12px;font-size:14px}
 .insights{grid-column:1/-1;order:2;min-width:0;border-top:1px solid light-dark(#dce5f4,#3c4961);padding-top:16px;overflow-wrap:anywhere}

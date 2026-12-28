@@ -9,7 +9,7 @@ const env={today:'2028-01-31',URLSearchParams,structuredClone};
 const createDemo=runInNewContext(shift+'\n'+asset('demo.js')+'\ncreateDemo',env);
 const totalCents=asset('panel.js').match(/const totalCents = [^;]+;/)[0];
 const insights=runInNewContext(shift+'\n'+totalCents+'\n'+asset('insights.js')+
-    '\n({expenseForecast,limitOutlook,subscriptionSummary,goalProgress})',{money:String});
+    '\n({limitWarning,subscriptionSummary,goalProgress})');
 assert.equal(insights.goalProgress(-500,1000).gap,1500);
 assert.equal(insights.goalProgress(9999,10000).percent,99);
 assert.equal(insights.goalProgress(10000,10000).achieved,true);
@@ -19,18 +19,10 @@ const subscriptions=insights.subscriptionSummary([monthlyPlan,{...monthlyPlan,is
     {...monthlyPlan,automatic:false},{...monthlyPlan,nextDueDate:'2028-03-01'}],'2028-01-31');
 assert.equal(subscriptions.annual,119976);
 assert.equal(subscriptions.renewals.length,1);
-const projected=[
-    {monthlyAmount:10.01,displayDate:'2028-02-01'},
-    {monthlyAmount:33.34,displayDate:'2028-02-03',installmentCount:3},
-    {monthlyAmount:20,displayDate:'2028-02-01',futurePaymentId:1},
-    {monthlyAmount:5,displayDate:'2028-02-29'}
-];
-assert.equal(insights.expenseForecast(projected,'2028-02-10'),8737);
-assert.equal(insights.expenseForecast(projected,'2028-02-29'),6835);
-assert.equal(insights.expenseForecast([],'2028-01-01'),0);
-assert.match(insights.limitOutlook({amount:100,spentAmount:70},11001),/10.01/);
-assert.match(insights.limitOutlook({amount:100,spentAmount:80},9000),/yaklaştın/);
-assert.equal(insights.limitOutlook({amount:100,spentAmount:79.99},9500),'');
+assert.equal(insights.limitWarning({amount:100,spentAmount:79.99}),'');
+assert.match(insights.limitWarning({amount:100,spentAmount:80}),/yaklaştın/);
+assert.match(insights.limitWarning({amount:100,spentAmount:100}),/ulaşıldı/);
+assert.match(insights.limitWarning({amount:100,spentAmount:100.01}),/aşıldı/);
 const dashboard='dashboard?month='+month;
 const score='reports/financial-discipline-score';
 let api=createDemo(month,null);

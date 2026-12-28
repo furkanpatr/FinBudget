@@ -289,10 +289,7 @@ async function agendaView(data,signal) {
 async function budgetView(data,signal) {
     const period=month;
     const live=period===data.today.slice(0,7)+'-01';
-    const [limits,rows]=await Promise.all([
-        readView('budget-limits',signal),
-        live ? readView('dashboard/transactions?month='+period+'&kind=expense',signal).catch(()=>null) : null
-    ]);
+    const limits=await readView('budget-limits',signal);
     const budgets=limits.filter(b=>b.period===period);
     function edit(item) {
         editView('Bütçeler',data,()=>{
@@ -308,13 +305,6 @@ async function budgetView(data,signal) {
     const title = heading('Aylık kategori sınırları');
     title.append(action('Bütçe ekle',()=>edit(),true));
     const nodes = [title,element('p','Harcamalara bu ayın taksit payları dahildir.')];
-    if (rows) {
-        const forecast=element('article');
-        forecast.className='forecast';
-        forecast.append(heading('Ay sonu gider tahmini'),element('strong',money(expenseForecast(rows,data.today)/100)),
-            element('p','Bugüne kadarki tek seferlik giderlerin günlük ortalamasına göre hesaplanır. Taksit payları, ödenmiş planlar ve ileri tarihli giderler bir kez sayılır. Bekleyen ödemeler hariçtir.'));
-        nodes.push(forecast);
-    } else if (live) nodes.push(element('p','Tahmin için işlem bilgileri alınamadı.'));
     if (!budgets.length) nodes.push(element('p','Bu ay için sınır belirlemedin.'));
     for (const item of budgets) {
         const name = item.name || lookup(data.expenseCategories,item.categoryId);
@@ -331,12 +321,13 @@ async function budgetView(data,signal) {
         }
         const row = element('article');
         row.append(heading(name,info),meter,element('p',money(item.spentAmount)+' harcandı · Sınır '+money(item.amount)));
-        if (rows) {
-            const estimate=expenseForecast(rows.filter(r=>r.categoryId===item.categoryId),data.today);
-            const warning=limitOutlook(item,estimate);
-            const note=element('p','Ay sonu tahmini '+money(estimate/100)+(warning?' · '+warning:''));
-            if (warning) note.className='late';
-            row.append(note);
+        if (live) {
+            const warning=limitWarning(item);
+            if (warning) {
+                const note=element('p',warning);
+                note.className='late';
+                row.append(note);
+            }
         }
         row.append(actions(action('Düzenle',()=>edit(item)),action('Kaldır',()=>editView('Bütçeler',data,()=>
             verifyAction(name,'Bu ayın sınırı kaldırılacak. Giderler korunur.','Kaldırmayı onayla',async()=>{

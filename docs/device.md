@@ -21,7 +21,7 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 
 - **Genel Bakış → Aylık özet** altında seçili ayı önceki ayla karşılaştırabilir, altı aylık gider eğilimini görebilirsin. Beş aylık ortalamada kayıtsız aylar sıfır sayılır.
 - Her ay için bir birikim hedefi belirleyebilirsin. İlerleme, kayıtlı gelirden giderler çıkarılarak hesaplanır. Açık varsa hedefe kalan tutar bu açığı da içerir. Geçmişte yalnızca hedef belirlenen aylar sayılır.
-- **Bütçeler** ekranı bu ayın günlük harcama ortalamasını ayın tamamına uygular. Taksit payları, plana bağlı giderler ve gelecek tarihli kayıtlar bir kez eklenir. Bekleyen ödemeler dahil edilmez. Ay başında büyük tek seferlik harcamalar tahmini yükseltebilir. Kategori sınırının %80’ine ulaştığında veya tahmin sınırı geçtiğinde uyarı görürsün.
+- **Bütçeler** ekranında kayıtlı harcamaları, aya düşen taksit paylarını ve kategori sınırına kalan veya sınırı aşan tutarı görebilirsin. Güncel ayda sınırın %80’ine ulaştığında uyarı görürsün.
 - **Abonelikler** ekranı etkin aboneliklerin güncel aylık bedellerinden yıllık karşılığı hesaplar. Bugün dahil 30 gün içindeki sıradaki yenilemeler listelenir.
 - **Aylık özet → PDF indir** ile gelir, gider, net tutar, hedef ve kategori toplamlarını cihazında kaydedebilirsin. PDF şifresizdir. Kasa yedeği olarak kullanılamaz.
 

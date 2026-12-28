@@ -39,26 +39,10 @@ function subscriptionSummary(plans,date) {
     return {active,monthly,annual:monthly*12,renewals};
 }
 
-// Only extrapolate unplanned, single payments already dated this month.
-function expenseForecast(rows,date) {
-    const period=date.slice(0,7)+'-01';
-    const days=Number(shift(period,1,-1).slice(-2));
-    const elapsed=Number(date.slice(-2));
-    let fixed=0, variable=0;
-    for (const row of rows) {
-        const cents=Math.round(row.monthlyAmount*100);
-        if (row.installmentCount>1 || row.futurePaymentId || row.displayDate>date) fixed+=cents;
-        else variable+=cents;
-    }
-    return fixed+Math.round(variable*days/elapsed);
-}
-
-function limitOutlook(item,estimate) {
+function limitWarning(item) {
     const limit=Math.round(item.amount*100);
     const spent=Math.round(item.spentAmount*100);
-    const gap=estimate-limit;
     if (spent>=limit) return spent===limit?'Sınıra ulaşıldı':'Sınır aşıldı';
-    if (gap>0) return 'Bu hızla sınır '+money(gap/100)+' aşılabilir.';
     if (spent*5>=limit*4) return 'Sınıra yaklaştın.';
     return '';
 }
