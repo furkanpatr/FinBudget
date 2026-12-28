@@ -71,7 +71,7 @@ const notifications = (()=>{
             notes.push({
                 key:['subscription',p.id,p.nextDueDate,days<=1?1:days<=3?3:7].join('/'),
                 type:'payment',title:p.name+' · '+(days===1?'Yarın yenileniyor':days+' gün kaldı'),
-                detail:money(p.amount)+' · Aylık abonelik · '+displayDate(p.nextDueDate),
+                detail:money(p.amount)+(p.frequency==='yearly'?' · Yıllık':' · Aylık')+' abonelik · '+displayDate(p.nextDueDate),
                 open:()=>startFlow('Abonelikler',data,()=>paymentScreen('Abonelikler'))
             });
         }

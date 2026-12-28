@@ -35,8 +35,8 @@ function subscriptionSummary(plans,date) {
     const active=plans.filter(p=>p.automatic && p.isActive).sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate));
     const end=shift(date,0,30);
     const renewals=active.filter(p=>p.nextDueDate>=date && p.nextDueDate<end);
-    const monthly=totalCents(active);
-    return {active,monthly,annual:monthly*12,renewals};
+    const annual=active.reduce((sum,p)=>sum+Math.round(p.amount*100)*(p.frequency==='yearly'?1:12),0);
+    return {active,monthly:Math.round(annual/12),annual,renewals};
 }
 
 function limitWarning(item) {

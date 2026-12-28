@@ -232,7 +232,10 @@ function reviewLocalDocument(result,history,rowIds,sourceIds) {
     const cardMethod=data.paymentMethods.find(m=>m.name==='Kredi Kartı');
     const other=data.expenseCategories.find(c=>c.name==='Diğer');
     const incomeOther=data.incomeCategories.find(c=>c.name==='Diğer');
+    const rules=new Map(history.merchantRules);
     const suggestedCategory=(place,kind)=>{
+        const preferred=rules.get(merchantKey(place));
+        if(preferred) return preferred;
         if(!isStatement) return other.id;
         if(kind==='fee') {
             const tax=/\b(?:BSMV|KKDF|VERGI\w*|HARC)\b/.test(localBankLabel(place));
@@ -399,7 +402,10 @@ function reviewLocalDocument(result,history,rowIds,sourceIds) {
             m.options.replaceChildren(field('Kategori (isteğe bağlı)',m.category));
             if(!m.income) {
                 m.method=choice(data.paymentMethods,m.bankPayment?bank?.id:method.value,'Yöntem seç');
-                m.options.append(field('Ödeme yöntemi',m.method));
+                m.remember=control('checkbox','',{required:false});
+                const remember=field('Bu işletme için kategoriyi hatırla',m.remember);
+                remember.className='pick';
+                m.options.append(field('Ödeme yöntemi',m.method),remember);
             }
         }
         m.showFields=()=>{
@@ -454,7 +460,7 @@ function reviewLocalDocument(result,history,rowIds,sourceIds) {
         };
     });
     function submit() {
-        const chosen=[];
+        const chosen=[],preferences=new Map();
         for(const m of models.filter(m=>!m.box.disabled && m.box.checked)) {
             if(isStatement && m.fields.querySelector(':invalid')) groups.get(m.kind).details.open=true;
             if(!valid(m.fields)) return;
@@ -465,7 +471,19 @@ function reviewLocalDocument(result,history,rowIds,sourceIds) {
             if(m.internal) item.internal=true;
             else {
                 item.categoryId=Number(m.category.value || (m.income?incomeOther:other).id);
-                if(!m.income) item.paymentMethodId=Number(m.method.value);
+                if(!m.income) {
+                    item.paymentMethodId=Number(m.method.value);
+                    if(m.remember.checked) {
+                        const name=merchantKey(m.place.value);
+                        if(!name || (preferences.has(name) && preferences.get(name)!==item.categoryId)) {
+                            $('flowError').textContent='Hatırlanacak işletme için bir ad ve tek bir kategori seç.';
+                            m.place.focus();
+                            return;
+                        }
+                        preferences.set(name,item.categoryId);
+                        item.remember=true;
+                    }
+                }
             }
             chosen.push(item);
         }

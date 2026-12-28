@@ -29,6 +29,10 @@ jobs:
           node tools/build-local.mjs
           node tools/test-local-build.mjs
           node tools/test-local.mjs "$(command -v google-chrome)"
+      - name: Verify mobile and desktop panels
+        run: |
+          node tools/test-panel.mjs "$(command -v google-chrome)" 390,844
+          node tools/test-panel.mjs "$(command -v google-chrome)" 1280,900
 
   oracle-arm64:
     runs-on: ubuntu-24.04-arm

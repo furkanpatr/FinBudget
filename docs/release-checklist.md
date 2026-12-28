@@ -10,6 +10,8 @@ Bu sürümde aşağıdaki adımları ve GitHub kaynak kodu bölümünü uygula. 
 4. Şifreli yedeği telefona indir. Bozuk yedeğin kayıtları değiştirmediğini, sağlam yedeğin başka bir deneme profilinde açıldığını kontrol et. Aynı test adresinde yeni paketle güncelleme sonrasında eski kayıtları kontrol et. Cihaz, sürüm, commit ve sonucu not et.
 5. Üretim yayını için ayrı onay al. Yayın sonrasında ilk kurulum, çevrimdışı açılış ve gizlilik bağlantılarını üretim adresinde yeniden doğrula. Geri dönüş gerekirse aynı adreste önceki doğrulanmış paketi kullan. Site verilerini silme.
 
+Mobil ve masaüstü panel testleri yerel yayın kontrolünde ve GitHub Actions cihaz işinde çalışır. İki test de geçmeden paketi yükleme. Cloudflare panelindeki manuel yükleme CI sonucunu otomatik denetlemez. Sürüm 3 kasası kullanıldıysa geri dönüş paketi de bu biçimi desteklemelidir.
+
 ## GitHub kaynak kodu
 
 - Telif sahipliğini, katkı izinlerini ve MIT seçimini doğrula. Paketlerin, görsellerin ve dağıtılacak üçüncü taraf bileşenlerin lisanslarını ayrıca incele.

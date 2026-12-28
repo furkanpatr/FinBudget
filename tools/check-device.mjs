@@ -40,6 +40,7 @@ const flags=['--redact=100','--no-banner'];
 run('gitleaks',['git',...flags,'--log-opts=--all -m','.']);
 run('gitleaks',['stdin',...flags],{input:Buffer.concat(source),stdio:['pipe','inherit','inherit']});
 run('gitleaks',['dir',...flags,'artifacts/local']);
+for(const size of ['390,844','1280,900']) node('test-panel',chrome || '',size);
 node('test-local',...(chrome?[chrome]:[]));
 const changes=git('status','--porcelain').trimEnd();
 console.log('Cihaz sürümü yerel kontrolleri geçti. Yayın yapılmadı.');

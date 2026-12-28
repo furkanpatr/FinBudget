@@ -23,6 +23,19 @@ assert.equal(insights.limitWarning({amount:100,spentAmount:79.99}),'');
 assert.match(insights.limitWarning({amount:100,spentAmount:80}),/yaklaştın/);
 assert.match(insights.limitWarning({amount:100,spentAmount:100}),/ulaşıldı/);
 assert.match(insights.limitWarning({amount:100,spentAmount:100.01}),/aşıldı/);
+{
+    const ledger=createDemo(month,null);
+    const copy=items=>ledger('budget-limits/copy','POST',{period:month,items});
+    for(const categoryId of [1,2,3]) await ledger('budget-limits','POST',{categoryId,period:'2027-12-01',amount:50});
+    await ledger('budget-limits','POST',{categoryId:1,period:month,amount:45});
+    const item={categoryId:2,amount:80.01};
+    for(const bad of [{categoryId:1,amount:50},item,{categoryId:3,amount:1.234}])
+        await assert.rejects(copy([item,bad]));
+    assert.equal(ledger.snapshot().budgets.length,4);
+    await copy([item]);
+    await assert.rejects(copy([item]));
+    assert.deepEqual(ledger.snapshot().budgets.slice(3).map(b=>b.amount),[45,80.01]);
+}
 const dashboard='dashboard?month='+month;
 const score='reports/financial-discipline-score';
 let api=createDemo(month,null);
@@ -64,6 +77,17 @@ const pending=()=>api('future-payments?status=pending');
         {row:0},{row:1.5},{place:' '},{place:'x'.repeat(101)}])
         await assert.rejects(post([first,{...second,...bad}]));
     assert.deepEqual(await get(id),{imported:[],sourceIds:[],existing:[]});
+    await assert.rejects(post([{...first,remember:true},{...second,amount:0}]));
+    assert.equal(saved.merchantRules,undefined);
+    const original=saved;
+    await post([{...first,place:'  özel  iş ',remember:true},second]);
+    assert.equal(saved.version,3);
+    assert.deepEqual((await get(other)).merchantRules,[['ÖZEL İŞ',1]]);
+    assert.throws(()=>createDemo(month,{...saved,merchantRules:[['ALFA',500]]}));
+    const ruleLedger=createDemo(month,saved);
+    await ruleLedger('merchant-rules','DELETE',{name:'ÖZEL İŞ'});
+    assert.deepEqual(ruleLedger.snapshot().merchantRules,[]);
+    saved=original;
     assert.equal(await post([{...first,raw:'secret-document'},second]),2);
     assert.ok(!JSON.stringify(saved).includes('secret-document'));
     assert.deepEqual((await get(id)).imported,[a,b]);
@@ -277,6 +301,28 @@ assert.equal((await api('budget-limits'))[0].spentAmount,33.35);
 
 const regular={categoryId:2,amount:3.12,paymentMethodId:2,importanceLevel:'high',
     nextDueDate:env.today,frequency:'monthly',automatic:true,name:'Abonelik'};
+{
+    const annualLedger=createDemo(month,null);
+    const path='recurring-payments';
+    const plan={...regular,frequency:'yearly',amount:100.01,nextDueDate:'2028-02-29'};
+    await assert.rejects(annualLedger(path,'POST',{...plan,frequency:'weekly'}));
+    const {id}=await annualLedger(path,'POST',plan,'once');
+    await annualLedger(path,'POST',plan,'once');
+    const costs=insights.subscriptionSummary([{...regular,isActive:true},...await annualLedger(path)],env.today);
+    assert.equal(costs.annual,13745);
+    assert.equal(costs.monthly,1145);
+    assert.equal(costs.renewals.length,2);
+    await annualLedger(path+'/'+id,'PUT',{...plan,amount:100.02});
+    const restored=createDemo(month,annualLedger.snapshot());
+    assert.deepEqual((await restored(path))[0].priceHistory,[{date:env.today,amount:100.01,frequency:'yearly'}]);
+    env.today='2028-02-29';
+    const run=()=>restored(path+'/process-due?automaticOnly=true','POST');
+    assert.equal((await run()).createdCount,1);
+    assert.equal((await run()).createdCount,0);
+    assert.equal((await restored(path))[0].nextDueDate,'2029-02-28');
+    assert.equal((await restored('future-payments?status=pending'))[0].amount,100.02);
+    env.today='2028-01-31';
+}
 await save('recurring-payments',regular);
 await save('recurring-payments',{...regular,automatic:false,frequency:'weekly',name:'Haftalık'});
 const processDue='recurring-payments/process-due';

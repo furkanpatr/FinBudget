@@ -351,6 +351,7 @@ export async function testDeviceDocuments(run,wait,opened) {
         edit('input[maxlength="100"]','Yeni Market');
         const manual=category.selectedOptions[0].text;
         edit('input[maxlength="100"]','Yeni Yer');
+        card.querySelector('.formGrid .pick input').click();
         edit('input[inputmode="decimal"]','429,01');
         edit('input[type="date"]','2020-12-11');
         return [fallback,manual,card.querySelector('.pick span').textContent,card.querySelector('.pick b').textContent===money(429.01),
@@ -364,12 +365,17 @@ export async function testDeviceDocuments(run,wait,opened) {
     await opened();
     const check=async()=>{
         const h=await history();
+        assert.deepEqual(h.merchantRules,[['YENİ YER',24]]);
         assert.equal(new Set(h.imported).size,2);
         assert.ok(h.imported.every(key=>/^[a-f0-9]{64}$/.test(key)));
         assert.equal(h.existing.filter(e=>e.place==='Yeni Yer' && e.amount===429.01 && e.date==='2020-12-11').length,1);
         assert.equal(h.existing.filter(e=>e.place==='Kent Eczanesi' && e.amount===210.40).length,1);
     };
     await check();
+    await preview(pdf('30 550 Td (Kart Ekstresi) Tj 0 -32 Td (07.12.2020 Yeni Yer) Tj 310 0 Td (123,45 TL) Tj'),1);
+    await run("workspace.querySelector('input[type=checkbox]').click()");
+    assert.equal(await run("workspace.querySelector('article select').value"),'24');
+    await run("$('flowClose').click()");
     await preview();
     assert.equal(await run("workspace.querySelectorAll('article input:disabled').length"),2);
     assert.equal(await run("workspace.querySelector('input[type=checkbox]').disabled"),true);

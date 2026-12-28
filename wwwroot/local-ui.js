@@ -61,17 +61,42 @@ function localTransfersScreen() {
             ...(cards.length?cards:[element('p','Henüz iç transfer yok.')]));
     });
 }
-function localSettings() {
+const backupKey='finbudget.backup:'+new URL('.',location.href).pathname;
+function backupDate() {
+    try { return Number(localStorage.getItem(backupKey)) || 0; } catch { return 0; }
+}
+function backupReminder(now=Date.now()) {
+    const last=backupDate();
+    return !last || last>now || now-last>=7*86400000;
+}
+function localSettings(data) {
     const card=element('article'), status=element('p');
     status.setAttribute('role','status');
+    const stamp=element('p');
+    function refreshStamp() {
+        const date=backupDate();
+        stamp.textContent=date?'Son doğruladığın yedek · '+new Date(date).toLocaleString('tr-TR'):'Henüz doğruladığın yedek yok.';
+    }
+    refreshStamp();
     const download=action('Şifreli yedek indir',async()=>{
         try {
             const link=element('a');
             link.href=URL.createObjectURL(await localVault.backup());
             link.download='FinBudget-'+new Date().toISOString().replace(/[:.]/g,'-')+'.finbudget';
+            const started=Date.now();
             link.click();
             setTimeout(()=>URL.revokeObjectURL(link.href),60000);
             status.textContent='Dosyanın indirildiğini kontrol et. Geri yüklerken bugünkü kasa parolan gerekecek.';
+            const saved=action('Dosyayı kaydettim',()=>{
+                try {
+                    localStorage.setItem(backupKey,String(started));
+                    refreshStamp();
+                    $('backupReminder')?.remove();
+                    status.textContent='Yedek tarihi güncellendi.';
+                } catch { status.textContent='Yedek tarihi bu tarayıcıda saklanamadı.'; }
+            });
+            saved.id='backupSaved';
+            status.append(' ',saved);
         } catch(error) { status.textContent=error.message; }
     },true);
     download.id='downloadVault';
@@ -96,12 +121,30 @@ function localSettings() {
         forget.id='forgetSession';
         card.append(forget);
     }
+    const rules=action('Kategori kuralları',()=>startFlow('Kategori kuralları',null,()=>{
+        runFlow('Tercihler okunuyor…',async()=>{
+            const rows=await api('merchant-rules');
+            rows.sort(([a],[b])=>a.localeCompare(b,'tr'));
+            const list=block();
+            const empty=()=>{if(!list.childElementCount) list.append(element('p','Belge aktarırken işletme için kategori hatırlamayı seçebilirsin.'));};
+            for(const [name,id] of rows) {
+                const row=block(element('p',name+' · '+lookup(data.expenseCategories,id)),action('Kaldır',()=>runFlow('Kaldırılıyor…',async()=>{
+                    await api('merchant-rules','DELETE',{name});
+                    row.remove();
+                    empty();
+                })));
+                list.append(row);
+            }
+            empty();
+            page(list);
+        });
+    }));
     const batches=action('Aktarım geçmişi',()=>startFlow('Aktarım geçmişi',null,localBatchScreen));
     const transfers=action('İç transferler',()=>startFlow('İç transferler',null,localTransfersScreen));
     batches.id='documentBatches';
     transfers.id='internalTransfers';
     card.append(element('p','Tarayıcı verileri silinirse kayıtların kaybolur. Düzenli yedek al ve ayrı bir yerde sakla.'),
-        actions(download,restore),status,actions(batches,transfers));
+        stamp,actions(download,restore),status,actions(batches,transfers,rules));
     return card;
 }
 let deviceChannel;
@@ -139,9 +182,20 @@ async function setupDevice() {
         error.textContent='Kasa açılamadı. HTTPS veya localhost kullan ve tarayıcının site verilerine izin verdiğini kontrol et.';
         return;
     }
+    function refreshReminder() {
+        if(!backupReminder()) {
+            $('backupReminder')?.remove();
+        } else if(!$('backupReminder')) {
+            const note=element('p','Haftalık yedek zamanı. ');
+            note.id='backupReminder';
+            note.append(action('Yedek ayarları',()=>goToSection('settings')));
+            $('overview').prepend(note);
+        }
+    }
     function start() {
         token='device';
         openPanel(localVault.identity,1);
+        refreshReminder();
         navigator.storage?.persist?.().catch(()=>{});
     }
     if(deviceChannel) deviceChannel.onmessage=event=>{
@@ -156,6 +210,7 @@ async function setupDevice() {
         if(localVault.expires) {
             if(Date.now()>=localVault.expires) lockDevice();
         } else if(hiddenAt && Date.now()-hiddenAt>=300000) lockDevice();
+        if(token && !document.hidden) refreshReminder();
     }
     document.addEventListener('visibilitychange',()=>{
         if(document.hidden) hiddenAt=Date.now();
@@ -175,6 +230,7 @@ async function setupDevice() {
     const password=control('password','',{id:'vaultPassword',minLength:12,maxLength:256,autocomplete:'off'});
     const repeat=control('password','',{id:'vaultRepeat',autocomplete:'new-password',minLength:12,maxLength:256});
     const file=control('file','',{id:'vaultFile',accept:'.finbudget,application/octet-stream'});
+    const comparison=control('password','',{required:false,maxLength:256,autocomplete:'off'});
     const submit=element('button'), title=element('h1');
     const info=element('p','Bütçen yalnızca bu cihazda şifreli saklanır. Parolanı unutursan kayıtlarını kurtaramazsın.');
     info.className='deviceNote';
@@ -193,11 +249,12 @@ async function setupDevice() {
         toggle.textContent=restore?'Vazgeç':'Yedekten geri yükle';
         remember.checked=false;
         warning.hidden=true;
-        error.textContent=password.value=repeat.value=file.value='';
+        error.textContent=password.value=repeat.value=file.value=comparison.value='';
         form.replaceChildren(title);
         if(create) form.append(info,field('Kullanıcı adı',profile));
         if(restore) form.append(field('Şifreli yedek (.finbudget)',file));
         form.append(field(restore?'Yedek parolası':create?'Parola (en az 12 karakter)':'Parola',password));
+        if(restore && exists) form.append(field('Karşılaştırma için mevcut parola (farklıysa)',comparison));
         if(create) form.append(field('Parola tekrarı',repeat));
         form.append(option,warning,submit,error,toggle);
     }
@@ -212,7 +269,8 @@ async function setupDevice() {
         try {
             if(!exists && !restoring && password.value!==repeat.value) throw Error('Parolalar eşleşmiyor.');
             if(restoring && !file.files.length) throw Error('Yedek seç.');
-            if(!await localVault.enter(password.value,restoring?file.files[0]:null,profile.value,remember.checked)) return;
+            if(!await localVault.enter(password.value,restoring?file.files[0]:null,profile.value,remember.checked,comparison.value)) return;
+            if(restoring || !exists) try { localStorage.removeItem(backupKey); } catch {}
             if(remember.checked && !localVault.expires) alert('Otomatik açılış etkinleştirilemedi. Tekrar açarken parolan gerekecek.');
             form.reset();
             start();

@@ -1,12 +1,19 @@
 'use strict';
 
+function merchantKey(name) {
+    return name.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleUpperCase('tr-TR');
+}
+
 // İkinci argüman yoksa demo, null ise boş kasa, nesne ise kayıtlı kasa açılır.
 function createDemo(firstMonth, saved) {
     const demo = saved===undefined;
     const fields = ['accounts','cards','incomes','expenses','budgets','recurring','pending','paid',
         'events','history','savingsGoals','generated','requests'];
     // Older builds reject v2 instead of silently dropping transfers and undo metadata.
-    const batchFormat=saved?.version===2;
+    const personal=saved?.version===3;
+    const batchFormat=personal || saved?.version===2;
+    if(personal ? !Array.isArray(saved.merchantRules) : saved?.merchantRules!==undefined)
+        throw Error('Kasa tercihleri geçersiz.');
     if (saved!=null && ((!batchFormat && saved.version!==1) || fields.some(k=>!Array.isArray(saved[k])) ||
         (batchFormat ? !Array.isArray(saved.documentBatches) || !Array.isArray(saved.internalTransfers)
             : saved.documentBatches!==undefined || saved.internalTransfers!==undefined)))
@@ -41,6 +48,7 @@ function createDemo(firstMonth, saved) {
     const generated=new Set(state.generated);
     const requests=new Map(state.requests);
     const {internalTransfers=[],documentBatches=[]}=state;
+    const merchantRules=new Map(state.merchantRules);
     const importedEntries=new Map();
     const documentLists={expenses,incomes,internalTransfers};
     const importKey=(batch,entry)=>entry.type+'/document/'+batch.documentId+'/'+entry.rowId;
@@ -169,8 +177,15 @@ function createDemo(firstMonth, saved) {
             check(priority(item.importanceLevel) && typeof item.name==='string' && item.name.trim());
             if (list===recurring) {
                 check(typeof item.isActive==='boolean' && typeof item.automatic==='boolean' &&
-                    ['weekly','monthly','yearly'].includes(item.frequency) && (!item.automatic || item.frequency==='monthly') &&
+                    ['weekly','monthly','yearly'].includes(item.frequency) && (!item.automatic || item.frequency!=='weekly') &&
                     Number.isInteger(item.anchor) && item.anchor>=1 && item.anchor<=31 && validDate(item.nextDueDate));
+                if(item.priceHistory!==undefined) {
+                    check(item.automatic && Array.isArray(item.priceHistory));
+                    for(const change of item.priceHistory) {
+                        check(validDate(change.date) && ['monthly','yearly'].includes(change.frequency));
+                        checkAmount(change.amount);
+                    }
+                }
                 return;
             }
         }
@@ -188,6 +203,11 @@ function createDemo(firstMonth, saved) {
     }
     if (saved!=null) {
         check(Number.isSafeInteger(sequence) && sequence>0 && sequence<Number.MAX_SAFE_INTEGER);
+        if(personal) {
+            check(merchantRules.size===state.merchantRules.length);
+            for(const [name,id] of merchantRules)
+                check(typeof name==='string' && name.length>0 && name.length<=300 && name===merchantKey(name) && includesId(expenseCategories,id));
+        }
         const allIds=new Set();
         check(Array.isArray(internalTransfers) && Array.isArray(documentBatches));
         for (const list of [incomes,expenses,accounts,cards,budgets,recurring,pending,paid,internalTransfers]) {
@@ -297,6 +317,10 @@ function createDemo(firstMonth, saved) {
     function handle(path,method,body,requestKey) {
         const [route,query] = path.split('?');
         const params = new URLSearchParams(query);
+        if(!demo && route==='merchant-rules') {
+            if(method==='GET') return [...merchantRules];
+            if(method==='DELETE') return merchantRules.delete(body.name);
+        }
         if(!demo && route==='internal-transfers' && method==='GET') return internalTransfers;
         if(!demo && (route==='document-batches' || route.startsWith('document-batches/'))) {
             const live=new Map([...expenses,...incomes,...internalTransfers].map(item=>[item.id,item]));
@@ -344,6 +368,22 @@ function createDemo(firstMonth, saved) {
             return result;
         }
         if (route==='dashboard/transactions') return rows(params.get('month'),params.get('kind')==='expense');
+        if(route==='budget-limits/copy' && method==='POST') {
+            const {period,items}=body;
+            check(validPeriod(period) && Array.isArray(items) && items.length && items.length<=expenseCategories.length);
+            const previous=shift(period,-1);
+            const available=new Set(budgets.filter(b=>b.period===previous).map(b=>b.categoryId));
+            for(const b of budgets) if(b.period===period) available.delete(b.categoryId);
+            const additions=items.map(({categoryId,amount},i)=>{
+                check(available.delete(categoryId),'Kategori artık kopyalanamıyor. Bütçeleri yenile.');
+                const item={id:sequence+i,period,categoryId,amount};
+                checkItem(budgets,item);
+                return item;
+            });
+            budgets.push(...additions);
+            sequence+=additions.length;
+            return {createdCount:additions.length};
+        }
         const [type,key,operation] = route.split('/');
         if (type==='savings-goals') {
             check(validPeriod(key));
@@ -405,6 +445,13 @@ function createDemo(firstMonth, saved) {
                 return Object.assign(old,{isActive:body.isActive});
             }
             if (item.automatic && item.nextDueDate<today) throw Error('Bugün veya sonraki bir tarih seç.');
+            delete item.priceHistory;
+            if(item.automatic && old?.automatic) {
+                if(old.priceHistory) item.priceHistory=old.priceHistory;
+                if(old.amount!==item.amount || old.frequency!==item.frequency) {
+                    item.priceHistory=[{date:today,amount:old.amount,frequency:old.frequency},...(old.priceHistory || [])];
+                }
+            }
             item.isActive = old?.isActive ?? true;
             item.anchor = old?.nextDueDate===item.nextDueDate && old.frequency===item.frequency?old.anchor:Number(item.nextDueDate.slice(-2));
         }
@@ -453,13 +500,16 @@ function createDemo(firstMonth, saved) {
         requests.set('internalTransfers/'+requestKey,sequence++);
         return row.id;
     };
+    local.rememberMerchant=(place,categoryId)=>merchantRules.set(merchantKey(place),categoryId);
     local.recordBatch=(documentId,entries)=>{
         documentBatches.unshift({id:entries[0].id,date:today,documentId,entries});
         for(const entry of entries) importedEntries.set(entry.id,entry);
     };
     local.snapshot=()=>{
-        const extended=batchFormat || documentBatches.length>0;
-        return structuredClone({version:extended?2:1,sequence,accounts,cards,incomes,expenses,budgets,recurring,
+        const preferences=personal || merchantRules.size>0 || recurring.some(p=>p.automatic && (p.frequency==='yearly' || p.priceHistory));
+        const extended=preferences || batchFormat || documentBatches.length>0;
+        return structuredClone({version:preferences?3:extended?2:1,...(preferences?{merchantRules:[...merchantRules]}:{}),
+            sequence,accounts,cards,incomes,expenses,budgets,recurring,
             pending,paid,events,history,savingsGoals:[...savingsGoals],generated:[...generated],requests:[...requests],
             ...(extended?{internalTransfers,documentBatches}:{})});
     };

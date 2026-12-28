@@ -137,7 +137,9 @@ article,form{padding:19px}
 .tools .primary{width:auto;margin:0}
 .tools button[aria-pressed=true]{color:light-dark(#12513e,#72e3bc);background:light-dark(#e0f4e8,#143a35);border-color:light-dark(#21735d,#3c4961)}
 .formGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:end}
-.formGrid>p,.formGrid>.tools{grid-column:1/-1}
+.formGrid>p,.formGrid>.tools,#backupReminder{grid-column:1/-1}
+#backupReminder{margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#workspace .formGrid>.pick{grid-column:1/-1}
 .formGrid>*{min-width:0}
 .confirmBar{margin:14px -22px -18px}
 #flow :is(input,select,button){scroll-margin-block:95px}

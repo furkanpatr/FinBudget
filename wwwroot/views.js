@@ -305,6 +305,28 @@ async function budgetView(data,signal) {
     const title = heading('Aylık kategori sınırları');
     title.append(action('Bütçe ekle',()=>edit(),true));
     const nodes = [title,element('p','Harcamalara bu ayın taksit payları dahildir.')];
+    const previous=limits.filter(b=>b.period===shift(period,-1) && !budgets.some(t=>t.categoryId===b.categoryId));
+    if(localMode && previous.length) {
+        nodes.push(action('Önceki aydan kopyala',()=>editView('Bütçeler',data,()=>{
+            const rows=previous.map(b=>{
+                const select=control('checkbox','',{required:false,checked:true});
+                const input=amountField(b.amount);
+                select.onchange=()=>{input.disabled=!select.checked;};
+                const name=lookup(data.expenseCategories,b.categoryId);
+                const label=field(name,select);
+                label.className='pick';
+                return {select,input,categoryId:b.categoryId,node:block(label,field(name+' sınırı (₺)',input))};
+            });
+            paymentForm($('month').textContent+' · Eksik sınırlar',
+                [element('p','Mevcut sınırlar korunur. Kopyalamak istemediğin kategorilerin işaretini kaldır.'),...rows.map(r=>r.node)],
+                'Seçilenleri kopyala',async()=>{
+                    const items=rows.filter(r=>r.select.checked).map(r=>({categoryId:r.categoryId,amount:amountOf(r.input)}));
+                    if(!items.length) throw Error('En az bir kategori seç.');
+                    await api('budget-limits/copy','POST',{period,items});
+                    completed(items.length+' sınır kopyalandı.');
+                });
+        })));
+    }
     if (!budgets.length) nodes.push(element('p','Bu ay için sınır belirlemedin.'));
     for (const item of budgets) {
         const name = item.name || lookup(data.expenseCategories,item.categoryId);
@@ -378,7 +400,7 @@ async function settingsView(data,signal) {
         if (archived) group.append(archive);
         nodes.push(group);
     });
-    if (localMode) return [localSettings(),...nodes];
+    if (localMode) return [localSettings(data),...nodes];
     if (token) {
         const security=element('article');
         security.id='recoverySettings';

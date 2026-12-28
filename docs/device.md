@@ -22,7 +22,8 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 - **Genel Bakış → Aylık özet** altında seçili ayı önceki ayla karşılaştırabilir, altı aylık gider eğilimini görebilirsin. Beş aylık ortalamada kayıtsız aylar sıfır sayılır.
 - Her ay için bir birikim hedefi belirleyebilirsin. İlerleme, kayıtlı gelirden giderler çıkarılarak hesaplanır. Açık varsa hedefe kalan tutar bu açığı da içerir. Geçmişte yalnızca hedef belirlenen aylar sayılır.
 - **Bütçeler** ekranında kayıtlı harcamaları, aya düşen taksit paylarını ve kategori sınırına kalan veya sınırı aşan tutarı görebilirsin. Güncel ayda sınırın %80’ine ulaştığında uyarı görürsün.
-- **Abonelikler** ekranı etkin aboneliklerin güncel aylık bedellerinden yıllık karşılığı hesaplar. Bugün dahil 30 gün içindeki sıradaki yenilemeler listelenir.
+- **Bütçeler → Önceki aydan kopyala** yalnızca seçili ayda eksik olan sınırları sunar. Seçimi ve tutarları düzenleyebilirsin. Tüm seçimler birlikte kaydedilir.
+- **Abonelikler** aylık ve yıllık planları destekler. Yıllık plan vadesinde tek ödeme oluşturur. Aylık karşılık, toplam yıllık bedelin 12’ye bölünmesiyle kuruşa yuvarlanır. Tutarı veya sıklığı değiştirince önceki bedeli **Fiyat geçmişi** altında görebilirsin. Bugün dahil 30 günlük listeye ek olarak uygulama içi bildirimlerde yaklaşan yenilemeleri son yedi günde görebilirsin.
 - **Aylık özet → PDF indir** ile gelir, gider, net tutar, hedef ve kategori toplamlarını cihazında kaydedebilirsin. PDF şifresizdir. Kasa yedeği olarak kullanılamaz.
 
 ## Yedekleme ve geri yükleme
@@ -30,6 +31,8 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 **Ayarlar → Şifreli yedek indir** tüm kasanın bir kopyasını alır. Dosyayı başka bir güvenli ortama taşı. İndirilenler klasörünün bulut eşitlemesini kontrol et. Otomatik yedekleme yoktur. Tarayıcı site verilerini temizlerse, cihaz kaybolursa veya gizli pencere kapanırsa tek kopya kaybolabilir.
 
 **Ayarlar → Yedekten geri yükle** ile `.finbudget` dosyasını seç ve o yedeğin parolasını gir. Geri yükleme ekranını açmak oturumu kapatır. Mevcut kasa varsa önce yedek al. Onaydan sonra içeriğin tamamı değiştirilir, kayıtlar birleştirilmez. Yeni cihazda aynı adımlar ilk ekrandan uygulanır. Sunucudaki hesaplar, PostgreSQL ve JSON dışa aktarımları ayrı kalır.
+
+İndirmeyi kontrol ettikten sonra **Dosyayı kaydettim** seçeneğiyle tarihi doğrula. Tarih yalnızca bu tarayıcıda saklanır. Tarih yoksa veya yedi gün geçtiyse Genel Bakış’ta hatırlatma görünür. Geri yüklerken onaydan önce kayıt sayılarını incele. Parolalar farklıysa karşılaştırma için mevcut kasa parolanı da gir. Mevcut kasaya erişemiyorsan karşılaştırma alanını boş bırakabilirsin.
 
 ## Teknik sınırlar
 
@@ -57,7 +60,9 @@ python -m http.server 4173 --bind 127.0.0.1 --directory artifacts/local
 
 **Ayarlar → Aktarım geçmişi** ekranında ilgili aktarımı bul. **Geri al** ile kayıtları incele ve onayla. Yalnızca o aktarımdaki değişmemiş kayıtlar kaldırılır. Düzenlenen ve ödemeye bağlı kayıtlar korunur. Silinmiş kayıtlar geri getirilmez. Geri alınan satırlar tekrar aktarılabilir.
 
-Önceki sürümlerde yapılan aktarımlar bu listede görünmez. Güncellemeden önce şifreli yedek al. Önceki kasalar okunabilir. Bu sürümle ilk belgeyi kaydettiğinde kasa içeriği sürüm 2’ye geçer. Yeni yedek ve kasaları açmak için güncel uygulama gerekir.
+**Bu işletme için kategoriyi hatırla** seçiliyken gideri aktarırsan sonraki belgelerde aynı işletme adı için bu kategori önerilir. Büyük ve küçük harfler ile fazladan boşluklar eşleşmeyi etkilemez. Tercihler aktarımı geri alınca korunur. **Ayarlar → Kategori kuralları** üzerinden silebilirsin.
+
+Aktarım geçmişi özelliğinden önceki aktarımlar listelenmez. Güncellemeden önce şifreli yedek al. İlk belge aktarımı en az sürüm 2 gerektirir. İlk işletme kuralı, yıllık abonelik veya fiyat geçmişi kaydı kasayı sürüm 3’e geçirir. Uygulama önceki kasaları okur. Eski uygulamalar sürüm 3’ü açamaz. Geri dönüşte yeni kayıtları korumak için güncel uygulamayı ve yedeğini sakla.
 
 ## Yerel test
 

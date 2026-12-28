@@ -55,16 +55,26 @@ function paymentScreen(tab='Bekleyen',offset=0) {
                     }
                 }
                 for (const p of items.filter(p=>!!p.automatic===(key==='Abonelikler')).sort((a,b)=>a.nextDueDate.localeCompare(b.nextDueDate))) {
+                    const yearly=p.frequency==='yearly';
+                    const equivalent=yearly?money(Math.round(p.amount*100/12)/100)+' / ay':money(Math.round(p.amount*100)*12/100)+' / yıl';
                     const toggle = p.isActive?'Duraklat':'Etkinleştir';
-                    list.append(paymentItem(paymentTitle(p),
-                        [p.automatic?'Aylık abonelik':lookup(intervals,p.frequency),displayDate(p.nextDueDate),p.isActive?'Aktif':'Duraklatıldı',
+                    const card=paymentItem(paymentTitle(p),
+                        [p.automatic?(yearly?'Yıllık':'Aylık')+' abonelik':lookup(intervals,p.frequency),displayDate(p.nextDueDate),p.isActive?'Aktif':'Duraklatıldı',
                          lookup(session.data.paymentMethods,p.paymentMethodId),
-                         p.automatic && p.isActive && money(Math.round(p.amount*100)*12/100)+' / yıl'].filter(Boolean).join(' · '),
+                         p.automatic && p.isActive && equivalent].filter(Boolean).join(' · '),
                         action('Düzenle',()=>planEditor(true,p)),
                         action(toggle,()=>verifyAction(paymentTitle(p),'Mevcut ödemeler değişmez.',toggle,async()=>{
                             await api('recurring-payments/'+p.id+'/status','PATCH',{isActive:!p.isActive});
                             completed('Düzenli plan güncellendi.',null,p.automatic && !p.isActive);
-                        })),removePlan(p,true)));
+                        })),removePlan(p,true));
+                    if(p.priceHistory?.length) {
+                        const history=element('details');
+                        history.append(element('summary','Fiyat geçmişi'));
+                        for(const h of p.priceHistory) history.append(element('p',displayDate(h.date)+' öncesi · '+
+                            lookup(intervals,h.frequency)+' · '+money(h.amount)));
+                        card.append(history);
+                    }
+                    list.append(card);
                 }
             } else {
                 const pending = key==='Bekleyen';
@@ -125,7 +135,7 @@ function planEditor(recurring,p,subscription=p?.automatic || false) {
     const priority = choice(priorities,p?.importanceLevel || 'medium');
     const fields = [field('Kategori',category),field('Toplam tutar (₺)',amount),field('Ödeme yöntemi',method),field('Öncelik',priority)];
     const name = control('text',p?.name,{maxLength:100,pattern:'.*\\S.*'});
-    const frequency = choice(intervals,p?.frequency || 'monthly');
+    const frequency = choice(subscription?intervals.filter(i=>i.id!=='weekly'):intervals,p?.frequency || 'monthly');
     const description = control('text',p?.description || '',{required:false,maxLength:250});
     if (recurring) {
         if (subscription) {
@@ -134,12 +144,13 @@ function planEditor(recurring,p,subscription=p?.automatic || false) {
             extra.open = !!p && (priority.value!=='medium' || !!description.value);
             extra.append(element('summary','Öncelik ve açıklama'),fields.pop(),field('Açıklama',description));
             fields.unshift(field('Abonelik adı',name));
+            if(localMode) fields.push(field('Ödeme sıklığı',frequency));
             fields.push(field('Sonraki vade',date),extra);
         }
         else fields.unshift(field('Plan adı',name),field('Sıklık',frequency));
         if (!subscription) fields.push(field('Sonraki vade',date),field('Açıklama (isteğe bağlı)',description));
     } else if (!p) fields.push(field('Vade',date));
-    paymentForm(p ? paymentTitle(p) : subscription?'Aylık abonelik':recurring?'Yeni düzenli plan':'Yeni ödeme',fields,'Kaydet',async()=>{
+    paymentForm(p ? paymentTitle(p) : subscription?(localMode?'Yeni abonelik':'Aylık abonelik'):recurring?'Yeni düzenli plan':'Yeni ödeme',fields,'Kaydet',async()=>{
         const data = {categoryId:Number(category.value),amount:amountOf(amount),paymentMethodId:Number(method.value),
             importanceLevel:priority.value};
         if (recurring) Object.assign(data,{nextDueDate:date.value,name:name.value.trim(),

@@ -43,6 +43,7 @@ async function localDocumentExpenses(ledger,saved,path,method,body) {
         for(const entry of batch.entries) if(entry.sourceId) sources.add(entry.sourceId);
     const internalRows=saved.internalTransfers || [];
     if(reading) return {
+        ...(saved.merchantRules?{merchantRules:saved.merchantRules}:{}),
         imported:[...imported],
         sourceIds:[...sources],
         existing:saved.expenses.map(({date,amount,place})=>({date,amount,place}))
@@ -78,6 +79,7 @@ async function localDocumentExpenses(ledger,saved,path,method,body) {
             : (await ledger(type,'POST',income
                 ? {date,amount,description:place.trim(),incomeCategoryId:categoryId}
                 : {date,amount,place:place.trim(),categoryId,paymentMethodId},prefix+rowId)).id;
+        if(item.remember && !income && !internal) ledger.rememberMerchant(place,categoryId);
         entries.push({id,type,rowId,...(sourceId?{sourceId}:{})});
         if(sourceId) sources.add(sourceId);
         imported.add(rowId);
@@ -225,13 +227,29 @@ const localVault = (()=>{
             return false;
         }
     }
-    function enter(password,file,profile='',remember=false) {
+    function summary(json) {
+        const s=JSON.parse(json);
+        return 'Gelir '+s.incomes.length+' · Gider '+s.expenses.length+' · İç transfer '+(s.internalTransfers?.length||0)+
+            '\nBütçe '+s.budgets.length+' · Plan '+s.recurring.length+' · Bekleyen ödeme '+s.pending.length;
+    }
+    function enter(password,file,profile='',remember=false,currentPassword='') {
         return serialize(async()=>{
             if(key) throw Error('Zaten giriş yaptın.');
             if(file) {
                 if(file.size>limit) throw Error('Yedek 24 MiB sınırını aşıyor.');
                 const {json}=await open(await file.text(),password);
-                if(envelope!==undefined && !confirm('Mevcut kasanın tamamı bu yedekle değiştirilecek. Güncel yedeğini aldın mı? Devam edilsin mi?')) return false;
+                let preview='Yedek kayıtları\n'+summary(json);
+                if(envelope!==undefined) {
+                    try {
+                        const active=await open(envelope,currentPassword || password);
+                        preview+='\n\nMevcut kayıtlar\n'+summary(active.json);
+                    } catch {
+                        if(currentPassword) throw Error('Mevcut kasa açılamadı. Parolayı kontrol et veya karşılaştırma alanını boş bırak.');
+                        preview+='\n\nMevcut kasa karşılaştırılamadı. Karşılaştırmak için vazgeçip mevcut parolanı gir.';
+                    }
+                    preview+='\n\nMevcut kasanın tamamı değiştirilecek. Güncel yedeğini aldın mı?';
+                }
+                if(!confirm(preview+'\nYedek geri yüklensin mi?')) return false;
                 const salt=random(16);
                 await commit(json,await derive(password,salt),encode(salt));
             } else if(envelope===undefined) {

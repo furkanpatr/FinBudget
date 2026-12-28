@@ -198,6 +198,8 @@ try {
     await run("$('downloadVault').click()");
     const path=join(folder,await until(()=>readdirSync(folder).find(name=>name.endsWith('.finbudget'))));
     const raw=readFileSync(path,'utf8');
+    await run("$('backupSaved').click()");
+    assert.deepEqual(await run('[backupReminder(backupDate()+604799999),backupReminder(backupDate()+604800000)]'),[false,true]);
     assert.equal(await run(`new Promise(resolve=>{
         const req=indexedDB.open('finbudget:'+location.pathname);
         req.onsuccess=()=>{
@@ -265,6 +267,10 @@ try {
     assert.equal((await run(get)).length,3);
     await run("window.confirm=()=>true;$('restoreFromSettings').click()");
     await wait("!!document.getElementById('vaultFile')");
+    await run("window.confirm=text=>{window.preview=text;return false}");
+    await restore(raw);
+    await wait("window.preview?.includes('Mevcut kayıtlar') && !$('login').inert");
+    assert.match(await run("window.preview"),/Yedek kayıtları.*Gider \d+.*Mevcut kayıtlar.*Gider \d+/s);
     await run("window.confirm=()=>true");
     await restore(raw);
     await opened();
@@ -276,6 +282,37 @@ try {
     assert.equal(await run("$('identity').textContent"),'privateNick');
     assert.equal(await run("localVault.expires"),0);
     assert.match(await run("$('income').textContent"),/345,67/);
+    await run(`(async()=>{
+        const signal=new AbortController().signal;
+        for(const categoryId of [36,37,38]) await api('budget-limits','POST',{categoryId,period:shift(month,-1),amount:50.01},signal);
+        await api('budget-limits','POST',{categoryId:36,period:month,amount:90},signal);
+        await api('recurring-payments','POST',{categoryId:37,amount:120.01,name:'Test yıllık',automatic:true,
+            frequency:'yearly',importanceLevel:'medium',paymentMethodId:1,nextDueDate:shift(today,0,3)},signal);
+        await load(month);
+        goToSection('budgets');
+    })()`);
+    await wait("bodyView.textContent.includes('Önceki aydan kopyala')");
+    await run("[...bodyView.querySelectorAll('button')].find(b=>b.textContent==='Önceki aydan kopyala').click()");
+    await run(`(()=>{
+        const rows=[...workspace.querySelectorAll('.formGrid > div')];
+        for(const row of rows) {
+            if(row.textContent.includes('Sigorta')) row.querySelector('input[type=text]').value='63,01';
+            else row.querySelector('input[type=checkbox]').click();
+        }
+        workspace.querySelector('.primary').click();
+    })()`);
+    await wait('!flow.open');
+    await opened();
+    assert.deepEqual(await run("api('budget-limits','GET',null,new AbortController().signal).then(rows=>rows.filter(r=>r.period===month && [36,37,38].includes(r.categoryId)).map(r=>r.amount))"),[90,63.01]);
+    await run("goToSection('panel')");
+    await wait("!!document.querySelector('.subscriptions button')");
+    await run("document.querySelector('.subscriptions button').click()");
+    await wait("workspace.textContent.includes('Yıllık abonelik')");
+    assert.ok(await run("workspace.textContent.includes(money(10)+' / ay')"));
+    await run("[...workspace.querySelectorAll('article')].find(a=>a.textContent.includes('Test yıllık')).querySelector('button').click()");
+    assert.equal(await run("workspace.querySelector('option[value=yearly]').selected"),true);
+    await run("$('flowClose').click()");
+    console.log('PASS selective budget copy and annual subscription UI');
     assert.deepEqual(await run(get),['privateAlpha','privateBeta']);
     await run(`new Promise(resolve=>{
         const req=indexedDB.open('finbudget:'+location.pathname);
